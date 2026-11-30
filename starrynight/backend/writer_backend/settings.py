@@ -25,7 +25,7 @@ SECRET_KEY = "django-insecure-o+p)_g!fyx!5a@&i-#@&@x(urrex&nh!61kehyg)gi+-38x3ci
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
-ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+ALLOWED_HOSTS = ["127.0.0.1", "localhost"] + [h for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h]
 
 CORS_ORIGIN_WHITELIST = (
     "http://localhost:3000",
@@ -39,6 +39,7 @@ CORS_ALLOWED_ORIGINS = [
 # Application definition
 
 INSTALLED_APPS = [
+    "daphne",  # ASGI runserver (HTTP + WebSocket)
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -50,7 +51,20 @@ INSTALLED_APPS = [
     "corsheaders",
     "accounts",
     "style_transfer",
+    "api_v2",
+    "channels",
+    "streaming",
 ]
+
+# Live WebRTC streaming (GP2 feature 2): Channels signalling + aiortc media.
+ASGI_APPLICATION = "writer_backend.asgi.application"
+CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+LIVE_MAX_SESSIONS = int(os.environ.get("LIVE_MAX_SESSIONS", "4"))
+LIVE_TARGET_FPS = float(os.environ.get("LIVE_TARGET_FPS", "15"))
+LIVE_MAX_SIDE = int(os.environ.get("LIVE_MAX_SIDE", "384"))
+LIVE_MIN_SIDE = int(os.environ.get("LIVE_MIN_SIDE", "160"))
+LIVE_REQUIRE_AUTH = os.environ.get("LIVE_REQUIRE_AUTH", "false").lower() == "true"
+LIVE_ICE_SERVERS = [u for u in os.environ.get("LIVE_ICE_SERVERS", "stun:stun.l.google.com:19302").split(",") if u]
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
@@ -140,6 +154,31 @@ USE_TZ = True
 STATIC_URL = "/static/"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# Gallery (GP2 feature 3). Per-user storage quota and the public origin used in share links.
+GALLERY_QUOTA_BYTES = int(float(os.environ.get("GALLERY_QUOTA_MB", "1024")) * 1024 * 1024)
+PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "")
+# The studio reaches Django through the Next.js proxy, so share links should use the forwarded host.
+USE_X_FORWARDED_HOST = os.environ.get("USE_X_FORWARDED_HOST", "true").lower() == "true"
+
+# Cloud storage: MEDIA_STORAGE=s3 stores uploads in any S3-compatible bucket (AWS S3, Supabase Storage,
+# Cloudflare R2, MinIO) via django-storages; the default keeps files on local disk under MEDIA_ROOT.
+if os.environ.get("MEDIA_STORAGE", "").lower() == "s3":
+    STORAGES = {
+        "default": {
+            "BACKEND": "storages.backends.s3.S3Storage",
+            "OPTIONS": {
+                "bucket_name": os.environ["S3_BUCKET"],
+                "endpoint_url": os.environ.get("S3_ENDPOINT_URL") or None,
+                "region_name": os.environ.get("S3_REGION") or None,
+                "access_key": os.environ.get("S3_ACCESS_KEY_ID"),
+                "secret_key": os.environ.get("S3_SECRET_ACCESS_KEY"),
+                "querystring_auth": False,
+                "file_overwrite": False,
+            },
+        },
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    }
 
 CACHE_URL = os.environ.get("CACHE_URL", "redis://127.0.0.1:6379/1")
 # Default to locmem so the app starts without Redis in development.
