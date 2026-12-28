@@ -317,11 +317,7 @@ export class ApiFailure extends Error {
   }
 }
 
-const LOCAL = typeof location === "undefined" || ["localhost", "127.0.0.1"].includes(location.hostname);
-// Visitors of the hosted site can't start Django; a free host also needs up to a minute to wake up.
-const OFFLINE = LOCAL
-  ? "The StarryNight backend isn't running — start Django (python manage.py runserver) and try again."
-  : "The server isn't answering. It may be waking up, so try again in a minute.";
+const OFFLINE = "The StarryNight backend isn't running — start Django (python manage.py runserver) and try again.";
 
 function flattenErrors(body: unknown): string | null {
   if (!body || typeof body !== "object") return null;
@@ -396,9 +392,6 @@ async function call<T>(path: string, init: RequestInit = {}, retried = false): P
     if (res.status === 401 && path.includes("/accounts/login/")) throw new ApiFailure("Wrong email or password.", 401);
     if (body === null && res.status === 404 && path.startsWith("/accounts/"))
       throw new ApiFailure("The sign-in server isn't available right now.", res.status);
-    // The small hosted backend (ENABLE_ML=false) has no video models.
-    if (body === null && res.status === 404 && (path.startsWith("/style_transfer/") || path === "/api/v2/adain/video/"))
-      throw new ApiFailure("Video styling isn't available on this site. Image and webcam styles still work.", res.status);
     throw new ApiFailure(flattenErrors(body) ?? `Request failed (${res.status})`, res.status);
   }
   return body as T;
@@ -643,7 +636,8 @@ const KIND_UI: Record<Work["type"], { ic: string; pill: string }> = {
 };
 
 function fromServer(a: ServerWork): Work {
-  const isImage = a.kind === "image";
+  // webcam works can be a snapshot (picture) or a clip (video)
+  const isImage = a.kind === "image" || (a.kind === "webcam" && !/\.(mp4|webm|mov|mkv)(\?|$)/i.test(a.media_url ?? ""));
   return {
     id: a.client_id || `a${a.id}`,
     sid: a.id,
@@ -677,11 +671,12 @@ const saving = new Map<string, Promise<Work>>();
 async function upload(w: Work): Promise<Work> {
   const form = new FormData();
   const isImage = w.type === "image";
-  const media = w.vid ?? (isImage && w.src ? await toBlob(w.src) : null);
+  // a webcam snapshot is a picture too: only video works carry `vid`
+  const media = w.vid ?? (w.src && w.type !== "video" ? await toBlob(w.src) : null);
   if (!media) throw new ApiFailure("Nothing to upload for this work.", 400);
   const ext = media.type.includes("webm") ? "webm" : media.type.includes("mp4") ? "mp4" : media.type.includes("png") ? "png" : "jpg";
   form.append("media", media, `work.${ext}`);
-  if (!isImage && w.src?.startsWith("data:")) form.append("poster", await dataUrlToBlob(w.src), "poster.jpg");
+  if (w.vid && !isImage && w.src?.startsWith("data:")) form.append("poster", await dataUrlToBlob(w.src), "poster.jpg");
   form.append("kind", w.type);
   form.append("title", w.t);
   form.append("style", w.s ?? "");
@@ -730,7 +725,14 @@ const gallery = {
   },
   /** Called by the page after saving or liking a work. Mutates `w` with the server's answer. */
   save(w: Work): Promise<Work> {
-    const p = gallery.write(w).finally(() => saving.delete(w.id));
+    // one write per work at a time, so quick double clicks on Like can't cancel each other out
+    const p = (saving.get(w.id) ?? Promise.resolve(w))
+      .catch(() => w)
+      .then(() => gallery.write(w))
+      .finally(() => {
+        if (saving.get(w.id) === p) saving.delete(w.id);
+        changed();
+      });
     saving.set(w.id, p);
     return p;
   },
@@ -745,7 +747,7 @@ const gallery = {
         const saved = await upload(w);
         Object.assign(w, { sid: saved.sid, token: saved.token, liked: false, video: saved.video ?? w.video });
         known.set(w.id, w);
-        void refreshStats();
+        void refreshStats().then(changed);
       }
       if (w.sid && w.fav !== !!w.liked) {
         const r = await call<{ liked: boolean; likes: number }>(`/api/v2/gallery/${w.sid}/like/`, { method: "POST" });
@@ -767,8 +769,9 @@ const gallery = {
       } catch (e) {
         window.dispatchEvent(new CustomEvent("ns:gallery-error", { detail: e instanceof Error ? e.message : String(e) }));
       }
-      void refreshStats();
+      await refreshStats();
     }
+    changed();
   },
   /** Public link for a work (uploads it first if needed). Needs an account. */
   async share(w: Work): Promise<string> {
@@ -798,6 +801,11 @@ const gallery = {
     }
   },
 };
+
+/** Tell the open gallery page to redraw (counts, likes, storage). */
+function changed() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("ns:gallery-changed"));
+}
 
 async function refreshStats() {
   try {

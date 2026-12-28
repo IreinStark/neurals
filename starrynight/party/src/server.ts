@@ -6,8 +6,8 @@
  */
 import type * as Party from "partykit/server";
 import { onConnect } from "y-partykit";
+import * as Y from "yjs";
 import { authorize, isRole, type AuthEnv } from "./auth";
-import { loadSnapshot, saveSnapshot } from "./snapshots";
 
 const ROLE_HEADER = "x-board-role";
 const USER_HEADER = "x-board-user";
@@ -52,13 +52,10 @@ export default class BoardServer implements Party.Server {
       return;
     }
     const env = envOf(this.room.env);
-    const backedUp = Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY);
     await onConnect(conn, this.room, {
       persist: { mode: "snapshot" },
-      // Room storage was wiped, or the board moved host: start from the last backup (spec §5).
-      load: backedUp ? () => loadSnapshot(env, this.room.id) : undefined,
       readOnly: role === "viewer",
-      callback: backedUp
+      callback: env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY
         ? {
             // Backup to Postgres (board_snapshots) at most every 30 s while the room is active.
             debounceWait: 30_000,
@@ -74,4 +71,21 @@ export default class BoardServer implements Party.Server {
     if (req.method !== "GET") return new Response("Method not allowed", { status: 405 });
     return Response.json({ room: this.room.id, connections: [...this.room.getConnections()].length });
   }
+}
+
+async function saveSnapshot(env: AuthEnv, roomId: string, doc: Y.Doc): Promise<void> {
+  const state = Y.encodeStateAsUpdate(doc);
+  let hex = "";
+  for (const byte of state) hex += byte.toString(16).padStart(2, "0");
+  await fetch(new URL("/rest/v1/board_snapshots", env.SUPABASE_URL), {
+    method: "POST",
+    headers: {
+      apikey: env.SUPABASE_SERVICE_ROLE_KEY!,
+      Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal",
+    },
+    // PostgREST accepts bytea as a "\x..." hex string.
+    body: JSON.stringify({ room_id: roomId, state: `\\x${hex}` }),
+  });
 }

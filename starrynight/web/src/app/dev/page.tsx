@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { NewBoardButton } from "@/components/NewBoardButton";
 import { DjangoStatus } from "@/components/ServiceStatus";
 import { ONNX_MODELS } from "@/contracts/styles";
@@ -11,20 +10,12 @@ export default function Home() {
     <main className="mx-auto flex min-h-screen max-w-3xl flex-col gap-10 px-4 py-12 sm:px-8">
       <header className="flex flex-col gap-3">
         <p className="font-mono text-sm text-muted">SWE-492 · Collaborative AI Whiteboard</p>
-        <h1 className="text-4xl font-semibold">Whiteboard services</h1>
+        <h1 className="text-4xl font-semibold tracking-tight">StarryNight Board</h1>
         <p className="max-w-prose text-muted">
           A real-time multi-user canvas with in-browser neural style previews and temporally consistent
           video stylization.
         </p>
         <NewBoardButton />
-        <p className="flex gap-4 text-sm">
-          <Link href="/boards" className="underline">
-            Boards
-          </Link>
-          <Link href="/benchmarks" className="underline">
-            Benchmarks
-          </Link>
-        </p>
       </header>
 
       <section aria-labelledby="services" className="rounded-xl border border-border bg-surface p-6">

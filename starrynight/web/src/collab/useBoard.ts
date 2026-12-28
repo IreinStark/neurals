@@ -43,21 +43,8 @@ function rafBatch(fn: () => void): () => void {
   };
 }
 
-export interface BoardUser {
-  id: string;
-  name: string;
-}
-
-/** `token` and `user` come from the Supabase session; without them the board runs in open (dev) mode. */
-export function useBoard(roomId: string, role: Role, token?: string | null, user?: BoardUser | null): BoardConnection {
-  const userId = user?.id;
-  const userName = user?.name;
-  const identity = useMemo(() => {
-    const local = loadIdentity();
-    return userId ? { ...local, id: userId, name: userName || local.name } : local;
-  }, [userId, userName]);
-  const tokenRef = useRef(token);
-  tokenRef.current = token;
+export function useBoard(roomId: string, role: Role, token?: string | null): BoardConnection {
+  const identity = useMemo(() => loadIdentity(), []);
   // One doc per room. Not destroyed on unmount: React StrictMode re-runs effects with the same
   // memoised doc, and an unreferenced Y.Doc is simply garbage-collected.
   const doc = useMemo(() => new Y.Doc(), [roomId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -72,7 +59,7 @@ export function useBoard(roomId: string, role: Role, token?: string | null, user
 
   useEffect(() => {
     const params: Record<string, string> = { role, uid: identity.id };
-    if (tokenRef.current) params.token = tokenRef.current;
+    if (token) params.token = token;
     const provider = new YPartyKitProvider(publicEnv.partykitHost, roomId, doc, {
       party: "main",
       params,
@@ -113,17 +100,7 @@ export function useBoard(roomId: string, role: Role, token?: string | null, user
       provider.destroy();
       providerRef.current = null;
     };
-  }, [doc, roomId, role, identity]);
-
-  // Access tokens are replaced about once an hour. The open connection stays up; the new token is
-  // only needed when it reconnects, so swap it in the URL instead of dropping the connection.
-  useEffect(() => {
-    const provider = providerRef.current;
-    if (!provider || !token) return;
-    const url = new URL(provider.url);
-    url.searchParams.set("token", token);
-    provider.url = url.toString();
-  }, [token]);
+  }, [doc, roomId, role, token, identity]);
 
   const setPresence = useCallback<BoardConnection["setPresence"]>((patch) => {
     const aw = providerRef.current?.awareness;

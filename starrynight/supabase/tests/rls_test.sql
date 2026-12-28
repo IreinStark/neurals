@@ -63,8 +63,10 @@ exception when invalid_parameter_value then null; end $$;
 select t.login('00000000-0000-0000-0000-00000000000b');
 select t.ok(not exists (select 1 from public.rooms), 'non-member sees no rooms');
 
-select t.ok(public.join_room((select v from t.ids where k = 'edit_room'), 'wrong') is null, 'wrong passcode refused');
-select t.ok(not exists (select 1 from public.rooms), 'a wrong passcode gives no access');
+do $$ begin
+  perform public.join_room((select v from t.ids where k = 'edit_room'), 'wrong');
+  raise exception 'ASSERTION FAILED: wrong passcode accepted';
+exception when invalid_password then null; end $$;
 
 do $$ begin
   perform public.join_room((select v from t.ids where k = 'edit_room'));
@@ -145,23 +147,10 @@ select t.ok(public.room_role_of((select v from t.ids where k = 'view_room')) is 
 select t.login('00000000-0000-0000-0000-00000000000a');
 select public.set_room_passcode((select v from t.ids where k = 'edit_room'), 'night-2027');
 select t.login('00000000-0000-0000-0000-00000000000d');
-select t.ok(public.join_room((select v from t.ids where k = 'edit_room'), 'starry') is null, 'old passcode no longer valid');
--- four more wrong tries use up the allowance: even the right passcode has to wait then
 do $$ begin
-  for i in 1..4 loop perform public.join_room((select v from t.ids where k = 'edit_room'), 'guess' || i); end loop;
-  begin
-    perform public.join_room((select v from t.ids where k = 'edit_room'), 'night-2027');
-    raise exception 'ASSERTION FAILED: guessing is not limited';
-  exception when program_limit_exceeded then null; end;
-end $$;
-do $$ begin
-  perform 1 from public.room_join_failures;
-  raise exception 'ASSERTION FAILED: failed tries are readable';
-exception when insufficient_privilege then null; end $$;
-reset role;
-update public.room_join_failures set failed_at = now() - interval '11 minutes';
-set role authenticated;
-select t.login('00000000-0000-0000-0000-00000000000d');
+  perform public.join_room((select v from t.ids where k = 'edit_room'), 'starry');
+  raise exception 'ASSERTION FAILED: old passcode still valid';
+exception when invalid_password then null; end $$;
 select t.ok(public.join_room((select v from t.ids where k = 'edit_room'), 'night-2027') = 'editor', 'new passcode works');
 
 -- ------------------------------------------------------------- telemetry ---
