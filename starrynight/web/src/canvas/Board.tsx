@@ -13,6 +13,7 @@ import type { BoardNode, Role } from "@/contracts/board";
 import { canEdit, computeLocks, lockedForMe, remotePeers } from "@/collab/presence";
 import { addNode, deleteNodes, getNodes, listNodes, updateNode } from "@/collab/schema";
 import { useBoard } from "@/collab/useBoard";
+import { DragTracker } from "./dragTracker";
 import { NodeView } from "./NodeView";
 import { simplifyFlatPoints } from "./simplify";
 import { SpatialGrid } from "./spatial";
@@ -181,21 +182,19 @@ export default function Board({ roomId, role, debug = false }: BoardProps) {
 
   const pointerScreen = useCallback((): Point | null => stageRef.current?.getPointerPosition() ?? null, []);
 
-  const commitPositions = useCallback(
-    (ids: string[]) => {
-      const stage = stageRef.current;
-      if (!stage) return;
-      board.doc.transact(() => {
-        for (const id of ids) {
-          const k = stage.findOne(`#${CSS.escape(id)}`);
-          if (k) updateNode(board.doc, id, { x: k.x(), y: k.y() });
-        }
-      }, "local");
-    },
-    [board.doc],
-  );
-
-  const liveMove = useThrottle((ids: string[]) => commitPositions(ids), PRESENCE_INTERVAL_MS);
+  // Live positions while dragging. Always written from the tracker, never read back from the shapes:
+  // a re-render can briefly put an older synced position on a shape that is being dragged.
+  const drags = useMemo(() => new DragTracker(), []);
+  useEffect(() => {
+    const live = getNodes(board.doc);
+    drags.prune((id) => live.has(id));
+  }, [board.doc, board.nodes, drags]);
+  const liveMove = useThrottle(() => {
+    if (!drags.active) return; // trailing call after the drop: the final position is already saved
+    board.doc.transact(() => {
+      for (const [id, p] of drags.entries()) updateNode(board.doc, id, p);
+    }, "local");
+  }, PRESENCE_INTERVAL_MS);
 
   const zoomBy = useCallback(
     (factor: number) => setViewport((v) => zoomAt(v, { x: size.width / 2, y: size.height / 2 }, factor)),
@@ -468,20 +467,21 @@ export default function Board({ roomId, role, debug = false }: BoardProps) {
     [editable, locks, setSelection, spaceDown],
   );
 
+  // With several nodes selected, Konva drags them all and fires these events for each one.
   const onNodeDragMove = useCallback(
-    (_e: Konva.KonvaEventObject<DragEvent>, id: string) => {
-      const sel = useCanvasStore.getState().selection;
-      liveMove(sel.includes(id) ? sel : [id]);
+    (e: Konva.KonvaEventObject<DragEvent>, id: string) => {
+      drags.record(id, { x: e.target.x(), y: e.target.y() });
+      liveMove();
     },
-    [liveMove],
+    [drags, liveMove],
   );
 
   const onNodeDragEnd = useCallback(
     (_e: Konva.KonvaEventObject<DragEvent>, id: string) => {
-      const sel = useCanvasStore.getState().selection;
-      commitPositions(sel.includes(id) ? sel : [id]);
+      const p = drags.finish(id);
+      if (p) updateNode(board.doc, id, p);
     },
-    [commitPositions],
+    [board.doc, drags],
   );
 
   const onNodeDblClick = useCallback(
@@ -593,7 +593,7 @@ export default function Board({ roomId, role, debug = false }: BoardProps) {
               {visibleNodes.map((n: BoardNode) => (
                 <NodeView
                   key={n.id}
-                  node={n}
+                  node={drags.apply(n)}
                   draggable={editable && tool === "select" && !spaceDown && !locks.has(n.id)}
                   lock={locks.get(n.id)}
                   hideText={editingStickyId === n.id}
