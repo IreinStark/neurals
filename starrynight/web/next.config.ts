@@ -6,6 +6,12 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Django URLs end in "/"; keep them intact instead of redirecting to the slash-less form.
   skipTrailingSlashRedirect: true,
+  experimental: {
+    // The Django proxy below buffers request bodies and cuts them off at 10MB by default, which
+    // truncates webcam/video uploads (Django resets the connection). Match Django's 100MB limit
+    // (style_transfer/views.py MAX_UPLOAD_BYTES).
+    middlewareClientMaxBodySize: "100mb",
+  },
   // Same-origin proxy to Django so the browser never needs CORS for the v2 API or media.
   async rewrites() {
     return [

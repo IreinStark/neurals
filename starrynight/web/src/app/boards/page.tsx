@@ -10,9 +10,10 @@ export default function BoardsPage() {
       <header className="flex flex-wrap items-baseline justify-between gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">Boards</h1>
         <nav aria-label="StarryNight" className="flex gap-4 text-sm">
-          <Link href="/" className="underline">
+          {/* "/" is a rewrite to the static studio page, so a full navigation, not next/link */}
+          <a href="/" className="underline">
             Studio
-          </Link>
+          </a>
           <Link href="/benchmarks" className="underline">
             Benchmarks
           </Link>
