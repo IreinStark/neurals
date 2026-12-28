@@ -254,8 +254,7 @@ test.describe("Neural Style Studio", () => {
     await page.locator("#svBtn").click();
     await expect(page.locator("#af")).toBeVisible();
     await page.locator("#x").click();
-    await page.locator("#sgBtn").click();
-    await expect(page.locator("#af")).toBeVisible();
+    await expect(page.locator("#sgBtn")).toHaveCount(0); // the finished painting only offers Save
     await page.goto("/#/gallery");
     await expect(page.locator("main h1")).toHaveText("Guest");
     await expect(page.locator("#loginBtn")).toBeVisible();

@@ -183,3 +183,37 @@ class TrimAndShapeTests(SimpleTestCase):
             with patch.object(tasks, "open_browser_playable_writer", side_effect=writer_spy):
                 tasks._stylize_frames(src, os.path.join(d, "o.mp4"), stylize, lambda *a: None, temporal=False, intensity=0.25)
         self.assertAlmostEqual(seen[0], 75, delta=3)
+
+
+class BrowserRecordingTests(SimpleTestCase):
+    def test_webm_without_a_frame_count_is_read_to_the_end(self):
+        """MediaRecorder-style WebM: OpenCV reports a bogus frame count; every frame must still be painted."""
+        import subprocess
+
+        from style_transfer import tasks
+
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "live.webm")
+            try:
+                with open(src, "wb") as out:
+                    subprocess.run(
+                        ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=2:size=64x48:rate=8",
+                         "-c:v", "libvpx", "-f", "webm", "pipe:1"], stdout=out, check=True)
+            except (OSError, subprocess.CalledProcessError):
+                self.skipTest("ffmpeg not available")
+            seen = []
+            with patch.object(tasks.StyleTransferConfig, "get_loaded_model", return_value=object()), patch.object(
+                tasks, "stlye_transfer", side_effect=lambda model, content: (seen.append(1), content)[1]
+            ):
+                tasks._process_webcam_video_fast(src, os.path.join(d, "o.mp4"), "m.pth", lambda *a: None, temporal=False)
+        self.assertGreaterEqual(len(seen), 14)
+
+    def test_a_job_cancelled_while_waiting_never_starts(self):
+        from style_transfer import tasks
+
+        with patch.object(tasks, "_cancel_check", return_value=lambda: True), patch.object(
+            tasks, "resolve_style_model"
+        ) as resolve, patch.object(tasks, "_update_job") as update, patch.object(tasks.default_storage, "delete"):
+            tasks.process_webcam_video.run("j", "temp/x.mp4", "starry-night")
+        resolve.assert_not_called()
+        self.assertEqual(update.call_args.kwargs.get("status"), "cancelled")

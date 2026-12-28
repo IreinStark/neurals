@@ -1,4 +1,5 @@
 import os
+import threading
 from typing import Optional
 
 from celery import shared_task
@@ -74,6 +75,7 @@ def _stylize_frames(
     should_stop=None,
     target_fps: float = 8.0,
     max_side: int = 640,
+    duration: Optional[float] = None,
 ) -> str:
     """Read `input_abs` from `start` to `end` seconds, stylize sampled frames, write a browser-playable file.
 
@@ -92,12 +94,14 @@ def _stylize_frames(
     fps = capture.get(cv2.CAP_PROP_FPS)
     if not fps or fps <= 0 or fps > 240:
         fps = 24.0
+    # Browser recordings (MediaRecorder WebM) report a missing or nonsense frame count, so it is
+    # only a progress estimate: reading always goes to the real end of the file.
     total_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    if total_frames <= 0 or total_frames > fps * 6 * 3600:
+        total_frames = int(round(duration * fps)) if duration else 0
     first = max(0, int(round((start or 0) * fps)))
-    last = int(round(end * fps)) if end else (total_frames or None)
-    if total_frames and last:
-        last = min(last, total_frames)
-    span = (last - first) if last else 0
+    last = int(round(end * fps)) if end else None
+    span = ((last or total_frames) - first) if (last or total_frames) else 0
 
     sample_stride = max(1, int(ceil(float(fps) / target_fps))) if fps > target_fps else 1
     output_fps = max(1.0, float(fps) / sample_stride)
@@ -156,6 +160,7 @@ def _process_webcam_video_fast(
     end: Optional[float] = None,
     intensity: float = 1.0,
     should_stop=None,
+    duration: Optional[float] = None,
 ) -> str:
     """Stylize with the fast TransformerNet path. Returns the path actually written."""
     model = StyleTransferConfig.get_loaded_model(model_path)
@@ -163,8 +168,13 @@ def _process_webcam_video_fast(
         raise ValueError("That style model isn't available on this server.")
     return _stylize_frames(
         input_abs, output_abs, lambda frame: stlye_transfer(model=model, content=frame), progress_callback,
-        temporal=temporal, start=start, end=end, intensity=intensity, should_stop=should_stop,
+        temporal=temporal, start=start, end=end, intensity=intensity, should_stop=should_stop, duration=duration,
     )
+
+
+# One render at a time per server process: parallel renders on one CPU make every one of them crawl.
+# Waiting jobs stay "queued"; a job cancelled while waiting never starts.
+_RENDER_LOCK = threading.Lock()
 
 
 def _cancel_check(job_id: str):
@@ -209,8 +219,16 @@ def process_webcam_video(
     start: float = 0.0,
     end: Optional[float] = None,
     intensity: float = 1.0,
+    duration: Optional[float] = None,
 ) -> None:
+    with _RENDER_LOCK:
+        _run_webcam_video(job_id, temp_path, style, user_id, source, temporal, start, end, intensity, duration)
+
+
+def _run_webcam_video(job_id, temp_path, style, user_id, source, temporal, start, end, intensity, duration) -> None:
     try:
+        if _cancel_check(job_id)():
+            raise JobCancelled()
         model_path, selected_style = resolve_style_model(settings.BASE_DIR, style)
         _update_job(job_id, status="processing", progress=0, error=None, style=selected_style)
 
@@ -229,6 +247,7 @@ def process_webcam_video(
             end=end,
             intensity=intensity,
             should_stop=_cancel_check(job_id),
+            duration=duration,
         )
         output_rel = os.path.join(os.path.dirname(output_rel), os.path.basename(written_abs))
         video_url = f"{settings.MEDIA_URL}{output_rel}"
@@ -264,6 +283,7 @@ def _process_adain_video(
     start: float = 0.0,
     end: Optional[float] = None,
     should_stop=None,
+    duration: Optional[float] = None,
 ) -> str:
     """Arbitrary-style video: AdaIN per frame with the style features encoded once. Returns the path written."""
     from .adain import get_model
@@ -273,6 +293,7 @@ def _process_adain_video(
     return _stylize_frames(
         input_abs, output_abs, lambda frame: model.stylize(frame, style_feat, alpha=alpha, max_side=max_side),
         progress_callback, temporal=temporal, start=start, end=end, should_stop=should_stop, target_fps=target_fps,
+        duration=duration,
     )
 
 
@@ -288,10 +309,18 @@ def process_adain_video(
     temporal: bool = True,
     start: float = 0.0,
     end: Optional[float] = None,
+    duration: Optional[float] = None,
 ) -> None:
+    with _RENDER_LOCK:
+        _run_adain_video(job_id, temp_video_path, temp_style_path, alpha, user_id, source, temporal, start, end, duration)
+
+
+def _run_adain_video(job_id, temp_video_path, temp_style_path, alpha, user_id, source, temporal, start, end, duration) -> None:
     import cv2
 
     try:
+        if _cancel_check(job_id)():
+            raise JobCancelled()
         _update_job(job_id, status="processing", progress=0, error=None, style="custom")
         style_bgr = cv2.imread(default_storage.path(temp_style_path), cv2.IMREAD_COLOR)
         if style_bgr is None:
@@ -303,7 +332,7 @@ def process_adain_video(
 
         written_abs = _process_adain_video(
             default_storage.path(temp_video_path), output_abs, style_bgr, alpha, progress_callback=_progress(job_id),
-            temporal=temporal, start=start, end=end, should_stop=_cancel_check(job_id),
+            temporal=temporal, start=start, end=end, should_stop=_cancel_check(job_id), duration=duration,
         )
         output_rel = os.path.join(os.path.dirname(output_rel), os.path.basename(written_abs))
         video_url = f"{settings.MEDIA_URL}{output_rel}"

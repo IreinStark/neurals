@@ -32,7 +32,9 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
     if not DEBUG:
         raise RuntimeError("Set DJANGO_SECRET_KEY: it signs every login token.")
-    SECRET_KEY = "django-insecure-local-development-only-not-for-production-use"
+    # Local runs keep the old development key, so logins saved in the browser keep working.
+    # It is public (it was in Git), which is why a deployment must set its own.
+    SECRET_KEY = "django-insecure-o+p)_g!fyx!5a@&i-#@&@x(urrex&nh!61kehyg)gi+-38x3ci"
 # False = accounts and gallery only (no PyTorch), small enough for a free host.
 ENABLE_ML = _flag("ENABLE_ML", "true")
 

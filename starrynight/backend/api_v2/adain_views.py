@@ -19,7 +19,7 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from style_transfer.job_state import parse_trim, set_job_state, video_extension
+from style_transfer.job_state import parse_duration, parse_trim, set_job_state, video_extension
 from style_transfer.tasks import process_adain_video
 
 from .errors import error_response
@@ -129,7 +129,8 @@ def adain_video(request):
 
     args = (job_id, video_path, style_path)
     temporal = str(request.POST.get("temporal", "1")).strip().lower() not in ("0", "false", "no", "off")
-    kwargs = {"alpha": alpha, "source": request.POST.get("source", "upload"), "temporal": temporal, "start": start, "end": end}
+    kwargs = {"alpha": alpha, "source": request.POST.get("source", "upload"), "temporal": temporal, "start": start, "end": end,
+              "duration": parse_duration(request.POST)}
     mode = _task_mode()
     if mode == "celery":
         try:
