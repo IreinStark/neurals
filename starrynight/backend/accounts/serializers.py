@@ -11,8 +11,9 @@ class CustomJWTSerializer(TokenObtainPairSerializer):
             'username': '',
             'password': attrs.get("password")
         }
-        user_obj = User.objects.filter(email=attrs.get("username")).first(
-        ) or User.objects.filter(username=attrs.get("username")).first()
+        name = attrs.get("username")
+        user_obj = (User.objects.filter(email__iexact=name).first()
+                    or User.objects.filter(username__iexact=name).first())
         if user_obj:
             credentials['username'] = user_obj.username
 
@@ -28,7 +29,7 @@ class UserSerializer(serializers.ModelSerializer):
 
 class RegisterSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(
-        required=True, validators=[UniqueValidator(queryset=User.objects.all())]
+        required=True, validators=[UniqueValidator(queryset=User.objects.all(), lookup="iexact")]
     )
 
     password = serializers.CharField(

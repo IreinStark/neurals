@@ -8,7 +8,7 @@
  * Runs automatically before `npm run dev` and `npm run build`.
  */
 import { build } from "esbuild";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,7 +16,14 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "public", "studio");
 mkdirSync(join(out, "ort"), { recursive: true });
 
+// Public OAuth client ID: env var first, else the file Django also reads.
+const idFile = join(root, "..", "backend", "google_client_id.txt");
+const googleClientId = (
+  process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || (existsSync(idFile) ? readFileSync(idFile, "utf8") : "")
+).replace(/^\uFEFF/, "").trim();
+
 const common = {
+  define: { __GOOGLE_CLIENT_ID__: JSON.stringify(googleClientId) },
   bundle: true,
   minify: true,
   sourcemap: true,

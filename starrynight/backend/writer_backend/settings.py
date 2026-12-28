@@ -11,7 +11,9 @@ https://docs.djangoproject.com/en/3.2/ref/settings/
 """
 
 import os
+from datetime import timedelta
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -20,11 +22,34 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = "django-insecure-o+p)_g!fyx!5a@&i-#@&@x(urrex&nh!61kehyg)gi+-38x3ci"
+def _flag(name, default):
+    return os.environ.get(name, default).strip().lower() in ("1", "true", "yes", "on")
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+
+# Local runs need no configuration. A deployment sets DJANGO_DEBUG=false (the Dockerfile does).
+DEBUG = _flag("DJANGO_DEBUG", "false" if os.environ.get("RENDER") else "true")
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+if not SECRET_KEY:
+    if not DEBUG:
+        raise RuntimeError("Set DJANGO_SECRET_KEY: it signs every login token.")
+    SECRET_KEY = "django-insecure-local-development-only-not-for-production-use"
+# False = accounts and gallery only (no PyTorch), small enough for a free host.
+ENABLE_ML = _flag("ENABLE_ML", "true")
+
+# Where people open the app; used in password-reset emails.
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000").rstrip("/")
+if os.environ.get("EMAIL_HOST"):
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    EMAIL_HOST = os.environ["EMAIL_HOST"]
+    EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+    EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+    EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+    EMAIL_USE_TLS = _flag("EMAIL_USE_TLS", "true")
+else:  # no mail server configured: the email is printed in the Django window
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Neural Style <no-reply@localhost>")
+
+SIMPLE_JWT = {"ACCESS_TOKEN_LIFETIME": timedelta(minutes=5), "REFRESH_TOKEN_LIFETIME": timedelta(days=7)}
 
 # Google sign-in: OAuth "Web application" client ID, from the environment or a one-line
 # file backend/google_client_id.txt. Empty = the button explains it isn't set up.
@@ -33,6 +58,11 @@ GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip() or (
     _google_id_file.read_text(encoding="utf-8-sig").strip() if _google_id_file.exists() else ""
 )
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"] + [h for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h]
+if os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
+    ALLOWED_HOSTS.append(os.environ["RENDER_EXTERNAL_HOSTNAME"])
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
 
 CORS_ORIGIN_WHITELIST = (
     "http://localhost:3000",
@@ -77,6 +107,7 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ],
+    "DEFAULT_THROTTLE_RATES": {"auth": os.environ.get("AUTH_RATE_LIMIT", "30/min")},
 }
 
 MIDDLEWARE = [
@@ -120,6 +151,18 @@ DATABASES = {
         "NAME": BASE_DIR / "db.sqlite3",
     }
 }
+# Hosts wipe their disk on restart, so a deployment points at Postgres (e.g. Supabase).
+if os.environ.get("DATABASE_URL"):
+    _db = urlsplit(os.environ["DATABASE_URL"])
+    DATABASES["default"] = {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": unquote(_db.path.lstrip("/")),
+        "USER": unquote(_db.username or ""),
+        "PASSWORD": unquote(_db.password or ""),
+        "HOST": _db.hostname,
+        "PORT": _db.port or 5432,
+        "OPTIONS": {"sslmode": os.environ.get("DATABASE_SSLMODE", "require")},
+    }
 
 
 # Password validation

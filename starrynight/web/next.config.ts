@@ -26,15 +26,16 @@ const nextConfig: NextConfig = {
     ];
   },
   async headers() {
-    // Cross-origin isolation lets onnxruntime-web use multi-threaded WASM on the studio page.
-    // "credentialless" keeps the design's CDN stylesheet/fonts working without CORP headers.
-    const isolation = [
-      { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
-      { key: "Cross-Origin-Embedder-Policy", value: "credentialless" },
+    // Google Sign-In needs to talk to its popup and load its button in an iframe, so the studio page
+    // can't be fully cross-origin isolated (that would only enable multi-threaded WASM).
+    const signIn = [
+      { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     ];
     return [
-      { source: "/", headers: isolation },
-      { source: "/studio/:path*", headers: isolation },
+      { source: "/", headers: signIn },
+      { source: "/studio/:path*", headers: signIn },
       {
         // ONNX models are content-addressed by style id and large: cache hard.
         source: "/models/:file*",

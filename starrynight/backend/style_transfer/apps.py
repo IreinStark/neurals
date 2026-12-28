@@ -4,7 +4,6 @@ from typing import Dict, List, Optional
 
 from django.apps import AppConfig
 
-from .fast_style import load_model
 
 
 def scan_models(model_dir: Path) -> Dict[str, List[str]]:
@@ -40,8 +39,11 @@ class StyleTransferConfig(AppConfig):
             return cached
 
         resolved_path = Path(model_path).resolve(strict=False)
-        if not resolved_path.exists():
+        shipped = cls._models_dir.resolve()
+        if shipped not in resolved_path.parents or resolved_path.suffix != ".pth" or not resolved_path.exists():
             return None
+
+        from .fast_style import load_model  # imports torch, so only when a model is needed
 
         loaded_model = load_model(str(resolved_path))
         cls.models[str(resolved_path)] = loaded_model

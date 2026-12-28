@@ -2,8 +2,9 @@ from django.urls import path
 
 from .views import (
     RegisterView, ChangePasswordView, UpdateProfileView, LoginView,
-    forgot_password_view, reset_password_view, google_login_view,
+    forgot_password_view, reset_password_view, LogoutView,
 )
+from .google import google_link_view, google_login_view
 from rest_framework_simplejwt.views import TokenRefreshView
 
 
@@ -12,6 +13,8 @@ urlpatterns = [
     path("login/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("register/", RegisterView.as_view(), name="auth_register"),
     path("google/", google_login_view, name="google_login"),
+    path("google/link/", google_link_view, name="google_link"),
+    path("logout/", LogoutView.as_view(), name="auth_logout"),
     path("forgot-password/", forgot_password_view, name="forgot_password"),
     path("reset-password/", reset_password_view, name="reset_password"),
     path(
