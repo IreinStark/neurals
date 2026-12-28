@@ -166,6 +166,18 @@ test.describe("Neural Style Studio", () => {
     await expect(page).toHaveURL(/#\/image/, { timeout: 10_000 });
   });
 
+  test("logging in for a board returns to it, and nowhere else", async ({ page }) => {
+    for (const [next, lands] of [["/boards", /\/boards$/], ["https://evil.example/boards", /#\/image$/], ["//evil.example", /#\/image$/]] as const) {
+      await page.goto("about:blank");
+      await page.goto(`/#/login?next=${encodeURIComponent(next)}`);
+      await page.locator("#af input[type=email]").fill("irein@neu.edu.tr");
+      await page.locator("#af input[type=password]").fill("starry-night-1");
+      await page.locator("#sb").click();
+      await expect(page, next).toHaveURL(lands);
+      await page.evaluate(() => localStorage.clear());
+    }
+  });
+
   test("a title with code in it is shown as text, never run", async ({ page }) => {
     const attack = (n: number) => `<img src=x onerror="window.hacked=${n}">`;
     const work = {

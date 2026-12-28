@@ -4,14 +4,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { AuthForm } from "./AuthForm";
+import { LoginProblem, LoginPrompt } from "./LoginPrompt";
 import { createRoomsApi, parseRoomCode, type Room } from "./roomsApi";
 import { card, field, messageOf, primary, secondary } from "./ui";
 import { displayName, useSession } from "./useSession";
 
 /** Signed-in home for boards: your boards, a new one, or join with a code (T2.2). */
 export function Lobby({ supabase }: { supabase: SupabaseClient }) {
-  const session = useSession(supabase);
+  const { session, error } = useSession(supabase);
   const router = useRouter();
   const api = useMemo(() => createRoomsApi(supabase), [supabase]);
   const [rooms, setRooms] = useState<Room[] | null>(null);
@@ -37,8 +37,9 @@ export function Lobby({ supabase }: { supabase: SupabaseClient }) {
     };
   }, [api, userId]);
 
+  if (error) return <LoginProblem message={error} />;
   if (session === undefined) return <p className="text-muted">Loading…</p>;
-  if (session === null) return <AuthForm supabase={supabase} />;
+  if (session === null) return <LoginPrompt back="/boards" />;
 
   const create = async () => {
     setCreating(true);
@@ -55,9 +56,9 @@ export function Lobby({ supabase }: { supabase: SupabaseClient }) {
     <div className="flex flex-col gap-6">
       <p className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
         Signed in as {displayName(session)}
-        <button type="button" className={secondary} onClick={() => void supabase.auth.signOut()}>
-          Sign out
-        </button>
+        <a href="/#/gallery" className="underline">
+          Your account
+        </a>
       </p>
 
       <section className={card} aria-labelledby="mine">

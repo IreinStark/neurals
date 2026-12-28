@@ -42,9 +42,10 @@ describe("results", () => {
     // TC-INT-01: at least 35% less flicker than styling every frame alone, and not by blurring
     expect(b.temporal!.reductionPct).toBeGreaterThanOrEqual(35);
     expect(b.temporal!.sharpnessPct).toBeGreaterThanOrEqual(85);
-    if (b.temporal!.run === "temporal_20261228_175751") {
-      expect(b.temporal!.reductionPct).toBeCloseTo(47.71, 1);
-      expect(b.temporal!.sharpnessPct).toBeCloseTo(89.26, 1);
+    for (const row of b.temporal!.rows) expect(row.reductionPct, row.method).toBeGreaterThanOrEqual(35);
+    if (b.temporal!.run === "temporal_20261228_184240") {
+      expect(b.temporal!.reductionPct).toBeCloseTo(60.8, 0);
+      expect(b.temporal!.sharpnessPct).toBeCloseTo(92.6, 0);
     }
     expect([b.live, b.adain, b.image].every(Boolean)).toBe(true);
   });

@@ -94,8 +94,8 @@ export function Dashboard({ data }: { data: Benchmarks }) {
           <FlickerChart rows={temporal.rows} />
           {temporal.blend && (
             <p className="max-w-prose text-sm">
-              A stronger setting reaches {fmt(temporal.blend.reductionPct, 0, "%")}, but keeps only {fmt(temporal.blend.sharpnessPct, 0, "%")} of the
-              sharpness: it lowers flicker by blurring, so it is not the default.
+              Blending whole frames instead reaches {fmt(temporal.blend.reductionPct, 0, "%")}, but keeps only{" "}
+              {fmt(temporal.blend.sharpnessPct, 0, "%")} of the sharpness: it lowers flicker by blurring, so it is not used.
             </p>
           )}
           {temporal.excluded.length > 0 && (

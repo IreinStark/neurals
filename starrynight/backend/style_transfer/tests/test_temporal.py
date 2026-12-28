@@ -76,7 +76,7 @@ class TemporalStabilizerTests(SimpleTestCase):
         rng = np.random.default_rng(7)
         content = _scene(seed=7)[:, :200]
         texture = rng.integers(0, 255, content.shape, dtype=np.uint8)
-        full, detail = TemporalStabilizer(detail_sigma=0), TemporalStabilizer()
+        full, detail = TemporalStabilizer(detail_sigma=0, still_hold=0), TemporalStabilizer(still_hold=0)
         for _ in range(10):
             styl = _flicker(texture, rng)
             a, b = full.step(content, styl), detail.step(content, styl)
@@ -110,6 +110,30 @@ class TemporalStabilizerTests(SimpleTestCase):
         self.assertLess(change(a), 0.65 * change(raw))
         self.assertLess(change(a), change(b))
         self.assertGreater(_sharpness(a[-1]), 0.75 * _sharpness(raw[-1]))
+
+    def test_still_areas_stand_still(self):
+        """A fixed camera: the wall must not shimmer because a person walks past it."""
+        rng = np.random.default_rng(10)
+        room = _scene(w=300, h=160, seed=10)[:, :300]
+        s = TemporalStabilizer()
+        raw, out = [], []
+        for i in range(12):
+            content = np.clip(room + rng.normal(0, 2, room.shape), 0, 255).astype(np.uint8)
+            cv2.circle(content, (20 + i * 5, 80), 10, (20, 20, 20), -1)
+            styl = np.clip(room + rng.normal(0, 15, room.shape), 0, 255).astype(np.uint8)
+            raw.append(styl[:, 150:].astype(int))
+            out.append(s.step(content, styl)[:, 150:].astype(int))
+        change = lambda seq: np.mean([np.abs(p - q).mean() for p, q in zip(seq[4:], seq[5:])])  # noqa: E731
+        self.assertLess(change(out), 0.15 * change(raw))
+
+    def test_follows_slowly_changing_light(self):
+        """Holding a still scene must not freeze it while the lights dim one step a frame."""
+        room = _scene(seed=11)[:, :200]
+        s = TemporalStabilizer()
+        for i in range(40):
+            frame = np.clip(room.astype(int) - i, 0, 255).astype(np.uint8)
+            out = s.step(frame, frame)
+        self.assertLess(np.abs(out.astype(int) - frame).mean(), 6)
 
     def test_reset_starts_a_new_clip(self):
         s = TemporalStabilizer()

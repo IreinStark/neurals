@@ -1,7 +1,7 @@
 # Temporal consistency: findings, fix and re-measurement (GP2)
 
-> **Current result (28 December 2026):** the default mode lowers flicker (TWE) by **47.7%** and keeps 89% of the sharpness,
-> so TC-INT-01 (at least 35%) is met on the two benchmark clips. See §6 for how, and for where it does less.
+> **Current result (28 December 2026):** the default mode lowers flicker (TWE) by **60.8%** and keeps 93% of the sharpness.
+> Every style passes TC-INT-01 (at least 35%) on every clip, including real street footage. See §6.
 > Sections 1–5 are the October findings that led there.
 
 Results: `backend/evaluation/results/temporal_20261027_090100/` (`report.html`, `charts.png`, `frames.jpg`, `results.csv`).
@@ -99,32 +99,44 @@ training on an optical-flow video dataset (FlyingChairs/Sintel, tens of thousand
 the trainer script is ready for it (`--images` can point at extracted video frames, and the loss terms are
 ReCoNet's). We didn't ship the fine-tuned checkpoint because its gain is within noise.
 
-## 6. Carrying the texture (28 December 2026)
+## 6. Carrying the texture and holding still areas (28 December 2026)
 
-Results: `backend/evaluation/results/temporal_20261228_175751/`. Make the clips again with `python scripts/make_eval_clips.py --out clips`,
-then run `python scripts/evaluate_temporal.py --clip pan=clips/pan.avi --clip zoom=clips/zoom.avi --frames 40` with the style pictures.
+Results: `backend/evaluation/results/temporal_20261228_184240/`. To repeat them:
 
-The October version blended only colour over time and took all brush texture from the new frame, so the texture still flickered.
-Now 60% of the texture also comes from the previous output, moved along the optical flow. Averaging two textures makes both
-fainter, so its strength is restored to that of the new frame. The previous output is kept in floating point and moved with
-Lanczos resampling, because repeated rounding and linear resampling were what blurred it.
+    python scripts/make_eval_clips.py --out clips
+    # street.avi: https://github.com/opencv/opencv/blob/4.x/samples/data/vtest.avi
+    python scripts/evaluate_temporal.py --clip pan=clips/pan.avi --clip zoom=clips/zoom.avi --clip street=street.avi --frames 40
 
-Same run, 9 styles × 2 clips, 40 frame pairs, CPU:
+(add the style pictures with `--adain-style` and `--style-ref`)
 
-| Mode | Mean TWE | Reduction | Sharpness kept | Style distance change |
-|---|---|---|---|---|
-| Per frame | 11.89 | | 100% | |
-| **Texture carried (default)** | **5.75** | **47.7%** | **89%** | +29% |
-| Colour only (the October default) | 8.68 | 28.0% | 90% | +30% |
-| Full-frame blend | 4.59 | 56.9% | 38% | +124% |
+**What changed**
 
-**A second fault, fixed.** A plain object moving fast was smeared and partly erased, in the October version too. Optical flow
-can't follow a surface without detail, yet its forward and backward estimates still agreed. The moved previous frame must now
-also look like the new frame, or that area is drawn fresh. A test covers it.
+1. **Texture is carried.** The October version blended only colour over time, so brush texture still flickered. Now 70% of it
+   also comes from the previous output, moved along the optical flow. Averaging two textures makes both fainter, so the strength
+   of the new frame's texture is restored.
+2. **Still areas stay still.** Optical flow is never exactly zero, even on a wall, and following it kept redrawing a painting that
+   should not move. Where the scene is still, the previous output stays in place and is held at 95%. If the light changes slowly,
+   the area is let go before the painting falls behind.
+3. **Motion is estimated at full size** (up to 640 px). At half size, people in the distance were lost.
+4. **Wrong motion is caught.** A fast plain object used to be smeared and partly erased. The moved previous frame must now also
+   look like the new one, or the area is drawn fresh.
 
-**Limits, for the report.**
-- Two styles stay under 35% on average: mosaic (31%) and lazy (34%). The lowest single result is mosaic on the zoom clip, 24%.
-- Both clips are camera moves over still photos. On real street footage from a fixed camera (OpenCV `vtest.avi`, 30 pairs) the
-  reduction is 11 to 26% (17% on average over four styles), against 6 to 20% (12%) before. That footage flickers less to begin with,
-  and full-frame blending reaches only 24% there.
-- It takes about 22 ms a frame at 384×256 on a CPU, up from 13 ms.
+**Results** (same run, 9 styles × 3 clips, 40 frame pairs, CPU)
+
+| Mode | TWE reduction | Pan | Zoom | Street | Sharpness kept | Style distance change |
+|---|---|---|---|---|---|---|
+| **Default** | **60.8%** | 69% | 57% | 56% | 93% | +26% |
+| October default (colour only) | 27.4% | 35% | 24% | 23% | 93% | +20% |
+| Full-frame blend | 57.3% | 72% | 63% | 37% | 57% | +81% |
+
+The weakest style is mosaic, 47% on average. The lowest sharpness is starry-night on the zoom clip, 76%.
+
+**How far to trust it**
+
+- Pan and zoom move a camera over still photos. Street is real footage from a fixed camera with people walking.
+- The metric and the method both use Farneback optical flow, which could flatter the result. Scored with an independent
+  estimator (DIS), four styles on the street clip gave 45 to 55%, against 44 to 56% with Farneback.
+- Clips are now scored from lossless files. Before, they were saved as JPEG frames first, which added flicker to every mode.
+  That is why numbers here can't be compared with §3; compare with the October row above, measured in the same run.
+- It costs about 55 ms a frame at 384×256 on a CPU, up from 13 ms. Live streaming keeps half-size motion (about 25 ms), so its
+  gain on fixed-camera scenes is smaller, 25 to 36% over four styles.

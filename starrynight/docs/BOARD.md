@@ -31,15 +31,22 @@ WebM, so there the file is a `.webm` and the app says so.
 
 ## Turning on accounts
 
-Without these settings anyone with a board's link can open it. With them, people sign in, and the
-database decides their role.
+Without these settings anyone with a board's link can open it. With them, people use their studio login
+(password or Google) for boards too, and the database decides their role.
 
-1. Create a Supabase project and run every file in `supabase/migrations/`, in order.
-2. Web (`web/.env.local`, or Vercel): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Rebuild.
-3. Sync server: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. The service role key bypasses all database
-   rules: never put it in the web app or in Git.
+1. Create a Supabase project for boards and run every file in `supabase/migrations/`, in order. Use a separate project
+   from the one that holds the studio accounts, because this one's Data API is public.
+2. In that project, turn off **Authentication → Sign In / Providers → Allow new users to sign up**. Only our server creates accounts.
+3. Backend: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+4. Sync server: the same two.
+5. Web (`web/.env.local`, or Vercel): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Rebuild. Do this one last.
 
-Set 2 and 3 together. With only one of them, the board and the sync server disagree and nobody can connect.
+The service role key bypasses all database rules: never put it in the web app or in Git. Set 3, 4 and 5 together, or
+people won't be able to open boards.
+
+How the login carries over: the browser asks our server for a one-time token, and trades it at Supabase for a session.
+The Supabase account is tied to the studio account itself, not to its email, because registering doesn't prove who owns
+an email. Logging out of the studio ends the board session too.
 
 ## Benchmarks
 

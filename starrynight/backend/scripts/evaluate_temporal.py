@@ -74,7 +74,7 @@ def read_frames(path: str, size: int, limit: int) -> List[np.ndarray]:
 
 def write_clip(frames: List[np.ndarray], path: Path, fps: float = 20.0) -> Path:
     h, w = frames[0].shape[:2]
-    wr = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), fps, (w, h))  # near-lossless for metrics
+    wr = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"FFV1"), fps, (w, h))  # lossless: JPEG frames add flicker of their own
     for f in frames:
         wr.write(f)
     wr.release()
@@ -88,8 +88,8 @@ def sharpness(img: np.ndarray) -> float:
 MODES = {
     "per-frame": None,
     "stabilized (texture carried, default)": {},
-    "stabilized (colour only)": {"blend": 0.7, "detail_carry": 0.0},
-    "stabilized (full-frame blend)": {"blend": 0.7, "detail_sigma": 0.0},
+    "stabilized (colour only)": {"blend": 0.7, "detail_carry": 0.0, "still_hold": 0.0, "flow_scale": 0.5},
+    "stabilized (full-frame blend)": {"blend": 0.7, "detail_sigma": 0.0, "still_hold": 0.0, "flow_scale": 0.5},
 }
 
 

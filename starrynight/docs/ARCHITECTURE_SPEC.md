@@ -322,15 +322,16 @@ type FromWorker =
 | Board backup every 30 s and restore (§5) | Met; restore added on this date | `party/src/snapshots.test.ts` |
 | Style preview in the browser (TC-UNT-01) | Met | `web/src/ml`, `web/src/workers` tests |
 | Style an area with before/after (T4.3) | Met | `web/e2e/board-features.spec.ts` |
-| Flicker 35% lower (TC-INT-01) | Met on the benchmark clips (47.7%); about 17% on fixed-camera footage | `docs/TEMPORAL.md` §6 |
+| Flicker 35% lower (TC-INT-01) | Met: 60.8% lower, and every style on every clip passes, real street footage included | `docs/TEMPORAL.md` §6 |
 | Benchmark dashboard (T5.2) | Met | `/benchmarks` |
+| One sign-in for studio and boards (D2) | Met | `backend/accounts/tests.py`, `web/src/rooms/rooms.test.tsx` |
 | Rooms, roles, passcodes | Met; changing a member's role and the passcode limit added on this date | `web/src/rooms/rooms.test.tsx`, `rls_test.sql` |
 | Export PNG, SVG, MP4 | Met | `web/e2e/board-features.spec.ts` |
 | Accessibility and 55 FPS at 200 objects (TC-NFR-01) | Met | `web/e2e/board.spec.ts` |
 
 **Built differently from this spec**
 
-- **D2, one identity.** The studio uses Django accounts (password or Google), and boards use Supabase accounts. They are separate sign-ins.
+- **D2, one identity.** There is one sign-in, but Django owns it, not Supabase. Someone logged in to the studio (password or Google) gets a Supabase session for boards through `POST /accounts/board-session/`, so the database rules and the sync server still check a Supabase token.
 - **§7.2 video jobs** run through `/style_transfer/webcam-video/` and `/api/v2/adain/video/`, not `/api/v2/video/jobs/`, so `video_jobs` stays empty.
 - **§7.3 evaluation runs** are scripts whose results are committed and shown on `/benchmarks`. There is no `/api/v2/eval/` endpoint.
 - **§1 scope.** AdaIN, live streaming and the gallery were outside the plan and were built as well.

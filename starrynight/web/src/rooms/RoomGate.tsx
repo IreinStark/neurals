@@ -9,7 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Role } from "@/contracts/board";
-import { AuthForm } from "./AuthForm";
+import { LoginProblem, LoginPrompt } from "./LoginPrompt";
 import { createRoomsApi, RoomError } from "./roomsApi";
 import { card, field, messageOf, primary } from "./ui";
 import { displayName, useSession } from "./useSession";
@@ -28,7 +28,7 @@ type State =
   | { kind: "in"; role: Role; roomName?: string };
 
 export function RoomGate({ supabase, roomId, children }: { supabase: SupabaseClient; roomId: string; children: (a: Admission) => React.ReactNode }) {
-  const session = useSession(supabase);
+  const { session, error } = useSession(supabase);
   const api = useMemo(() => createRoomsApi(supabase), [supabase]);
   const [state, setState] = useState<State>({ kind: "joining" });
   const [passcode, setPasscode] = useState("");
@@ -69,8 +69,10 @@ export function RoomGate({ supabase, roomId, children }: { supabase: SupabaseCli
 
   return (
     <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
-      {session === null ? (
-        <AuthForm supabase={supabase} />
+      {error ? (
+        <LoginProblem message={error} />
+      ) : session === null ? (
+        <LoginPrompt back={`/board/${roomId}`} />
       ) : session === undefined || state.kind === "joining" || state.kind === "in" ? (
         <p className="text-muted">Opening the board…</p>
       ) : state.kind === "passcode" ? (

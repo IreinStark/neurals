@@ -51,12 +51,11 @@ export function fakeSupabase(opts: { signedIn?: boolean; passcode?: string; role
         listeners.push(l);
         return { data: { subscription: { unsubscribe: () => void listeners.splice(listeners.indexOf(l), 1) } } };
       },
-      signInWithPassword: vi.fn(async ({ password }: { password: string }) => {
-        if (password !== "right-password") return { error: { message: "Invalid login credentials" } };
+      verifyOtp: vi.fn(async ({ token_hash }: { token_hash: string }) => {
+        if (token_hash !== "one-time") return { data: { session: null }, error: { message: "Token has expired" } };
         emit(session);
-        return { error: null };
+        return { data: { session }, error: null };
       }),
-      signUp: vi.fn(async () => ({ data: { session: null }, error: null })),
       signOut: vi.fn(async () => emit(null)),
     },
     rpc,

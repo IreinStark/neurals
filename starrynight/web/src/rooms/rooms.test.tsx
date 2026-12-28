@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeSupabase, ROOM, USER } from "@/test/supabase";
 import { Lobby } from "./Lobby";
 import { RoomGate, type Admission } from "./RoomGate";
+import { linkStudioLogin } from "./studioLogin";
 import { Members } from "./Members";
 import { createRoomsApi, parseRoomCode, roomError } from "./roomsApi";
 
@@ -15,6 +16,11 @@ afterEach(() => {
 
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+beforeEach(() => {
+  localStorage.setItem("ns.session", JSON.stringify({ email: "irein@neu.edu.tr", access: "old", refresh: "r" }));
+  localStorage.setItem("ns.boards-for", "irein@neu.edu.tr");
+});
 
 describe("rooms API", () => {
   it("reads a board code or a pasted link, and nothing else", () => {
@@ -78,18 +84,13 @@ describe("RoomGate", () => {
     await screen.findByText("board as editor");
   });
 
-  it("asks signed-out people to sign in first", async () => {
+  it("sends people who are not logged in to the studio's login, and back", async () => {
+    localStorage.clear();
     const f = fakeSupabase({ signedIn: false });
     open(f);
-    await screen.findByText("Sign in to your boards");
+    const link = await screen.findByRole("link", { name: "Log in" });
+    expect(link.getAttribute("href")).toBe(`/#/login?next=${encodeURIComponent(`/board/${ROOM}`)}`);
     expect(f.rpc).not.toHaveBeenCalled();
-    type("Email", "irein@neu.edu.tr");
-    type("Password", "nope");
-    click("Sign in");
-    expect((await screen.findByRole("alert")).textContent).toBe("Invalid login credentials");
-    type("Password", "right-password");
-    click("Sign in");
-    await screen.findByText("board as editor");
   });
 
   it("says when the board does not exist", async () => {
@@ -102,7 +103,7 @@ describe("RoomGate", () => {
     open(f);
     await screen.findByText("board as editor");
     f.emit(null);
-    await screen.findByText("Sign in to your boards");
+    await screen.findByText("Log in to use boards");
   });
 });
 
@@ -124,21 +125,62 @@ describe("Lobby", () => {
     type("Board link or code", ROOM);
     click("Join");
     expect(push).toHaveBeenLastCalledWith(`/board/${ROOM}`);
+  });
+});
 
-    click("Sign out");
-    await screen.findByText("Sign in to your boards");
+describe("one login for the studio and boards", () => {
+  const answers = (...list: Array<[number, unknown]>) => {
+    const f = vi.fn(async (path: string) => {
+      if (!list.length) throw new Error(`unexpected call to ${path}`);
+      const [status, body] = list.shift()!;
+      return new Response(JSON.stringify(body), { status });
+    });
+    vi.stubGlobal("fetch", f);
+    return f;
+  };
+  const TOKEN = { token_hash: "one-time", type: "magiclink" };
+  beforeEach(() => localStorage.removeItem("ns.boards-for"));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("opens boards with the studio login, renewing it first when it is old", async () => {
+    const f = fakeSupabase({ signedIn: false });
+    const fetched = answers([401, {}], [200, { access: "fresh" }], [200, TOKEN]);
+    const [a, b] = await Promise.all([linkStudioLogin(f.supabase), linkStudioLogin(f.supabase)]); // React asks twice
+    expect(a?.user.id).toBe(USER);
+    expect(b).toBe(a);
+    expect(f.client.auth.verifyOtp).toHaveBeenCalledExactlyOnceWith(TOKEN);
+    expect(fetched.mock.calls.map((c) => c[0])).toEqual(["/accounts/board-session/", "/accounts/login/refresh/", "/accounts/board-session/"]);
+    expect(JSON.parse(localStorage.getItem("ns.session")!).access).toBe("fresh");
+    await linkStudioLogin(f.supabase);
+    expect(fetched).toHaveBeenCalledTimes(3); // still linked, so nothing to ask
   });
 
-  it("creates an account and points to the confirmation email", async () => {
+  it("never shows one person's boards to the next person on the same computer", async () => {
+    const f = fakeSupabase();
+    localStorage.setItem("ns.boards-for", "someone@else.com");
+    answers([200, TOKEN]);
+    await linkStudioLogin(f.supabase);
+    expect(f.client.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(f.client.auth.verifyOtp).toHaveBeenCalledOnce();
+  });
+
+  it("signs out of boards when the studio is logged out or its login ran out", async () => {
     const f = fakeSupabase({ signedIn: false });
-    render(<Lobby supabase={f.supabase} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Create an account" }));
-    type("Your name", "Festus");
-    type("Email", "f@neu.edu.tr");
-    type("Password", "long-enough");
-    click("Create account");
-    expect((await screen.findByRole("status")).textContent).toContain("Check your email");
-    expect(f.client.auth.signUp).toHaveBeenCalledWith(expect.objectContaining({ email: "f@neu.edu.tr", options: expect.objectContaining({ data: { display_name: "Festus" } }) }));
+    answers([401, {}], [401, {}]);
+    await expect(linkStudioLogin(f.supabase)).resolves.toBeNull();
+    expect(localStorage.getItem("ns.session")).toBeNull();
+    const g = fakeSupabase();
+    await expect(linkStudioLogin(g.supabase)).resolves.toBeNull();
+    expect(g.client.auth.signOut).toHaveBeenCalled();
+  });
+
+  it("explains a problem and offers another try", async () => {
+    answers([503, { error: { code: "boards_not_configured", message: "Shared boards aren't set up on this server yet." } }]);
+    render(<Lobby supabase={fakeSupabase({ signedIn: false }).supabase} />);
+    expect((await screen.findByRole("alert")).textContent).toContain("aren't set up");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    answers([200, { ...TOKEN, token_hash: "used" }]);
+    await expect(linkStudioLogin(fakeSupabase({ signedIn: false }).supabase)).rejects.toThrow("didn't work");
   });
 });
 

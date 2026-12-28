@@ -58,6 +58,7 @@ OAuth client → **Authorized JavaScript origins**: `https://neurals-mauve.verce
 | `DJANGO_SECRET_KEY` | yes | long random string (Render generates it) |
 | `DATABASE_URL` | yes | Postgres connection string |
 | `ALLOWED_HOSTS` | yes | `neurals-mauve.vercel.app` (the Render host is added automatically) |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | for boards with accounts | The boards project, see `BOARD.md`. The key is a secret |
 | `ENABLE_ADMIN` | no | `true` turns on Django's `/admin/`. Off on a public host, because its login has no guessing limit |
 | `FRONTEND_URL` | yes | `https://neurals-mauve.vercel.app` (used in password-reset emails) |
 | `PUBLIC_BASE_URL` | yes | `https://neurals-mauve.vercel.app` (used in share links) |

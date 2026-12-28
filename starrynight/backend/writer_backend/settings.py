@@ -66,6 +66,11 @@ _google_id_file = BASE_DIR / "google_client_id.txt"
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip() or (
     _google_id_file.read_text(encoding="utf-8-sig").strip() if _google_id_file.exists() else ""
 )
+# Shared boards: the Supabase project that holds them. The service role key bypasses every database rule,
+# so it lives here and on the sync server only, never in the web app. Empty = boards have no accounts.
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
+SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+BOARD_ACCOUNT_DOMAIN = os.environ.get("BOARD_ACCOUNT_DOMAIN", "boards.neurals-mauve.vercel.app")
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"] + [h for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h]
 if os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
     ALLOWED_HOSTS.append(os.environ["RENDER_EXTERNAL_HOSTNAME"])
@@ -121,6 +126,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "auth": os.environ.get("AUTH_RATE_LIMIT", "30/min"),
         "account": os.environ.get("ACCOUNT_RATE_LIMIT", "10/min"),
+        "board_session": "20/min",
     },
 }
 if not DEBUG:  # JSON only on a public host: no clickable API pages

@@ -1,6 +1,6 @@
 from hashlib import sha256
 
-from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle
+from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle, UserRateThrottle
 
 
 class AuthThrottle(AnonRateThrottle):
@@ -24,3 +24,9 @@ class AccountThrottle(SimpleRateThrottle):
         if not name:
             return None
         return self.cache_format % {"scope": self.scope, "ident": sha256(name.encode()).hexdigest()}
+
+
+class BoardSessionThrottle(UserRateThrottle):
+    """Each call makes a sign-in token at Supabase; opening a board needs one an hour at most."""
+
+    scope = "board_session"
