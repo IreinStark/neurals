@@ -4,6 +4,7 @@ from .views import (
     RegisterView, ChangePasswordView, UpdateProfileView, LoginView,
     forgot_password_view, reset_password_view, LogoutView,
 )
+from .boards import board_session_view
 from .google import google_link_view, google_login_view
 from rest_framework_simplejwt.views import TokenRefreshView
 
@@ -14,6 +15,7 @@ urlpatterns = [
     path("register/", RegisterView.as_view(), name="auth_register"),
     path("google/", google_login_view, name="google_login"),
     path("google/link/", google_link_view, name="google_link"),
+    path("board-session/", board_session_view, name="board_session"),
     path("logout/", LogoutView.as_view(), name="auth_logout"),
     path("forgot-password/", forgot_password_view, name="forgot_password"),
     path("reset-password/", reset_password_view, name="reset_password"),

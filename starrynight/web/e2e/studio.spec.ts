@@ -120,7 +120,7 @@ test.describe("Neural Style Studio", () => {
     await expect(page.locator("#latency")).toHaveText(/^\d+ms$/, { timeout: 10_000 });
   });
 
-  test("video upload submits a backend job, tracks progress and plays the result", async ({ page }) => {
+  test("video upload submits a backend job, tracks progress, plays the result and downloads it", async ({ page }) => {
     await page.goto("/#/video-upload");
     await page.setInputFiles("#vuFile", join(FIX, "clip.mp4"));
     await page.locator("#scards .sc[data-k=cyber]").click(); // painting starts by itself; this restarts it
@@ -128,6 +128,11 @@ test.describe("Neural Style Studio", () => {
     await expect
       .poll(() => page.evaluate(() => document.querySelector<HTMLVideoElement>("#vuResultArea video")?.readyState ?? 0))
       .toBeGreaterThanOrEqual(2);
+
+    // the file that gets saved is the styled video itself, not a page or an empty file
+    const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#vuDl").click()]);
+    expect(download.suggestedFilename()).toBe("stylized-cyber.webm");
+    expect(readFileSync(await download.path())).toEqual(readFileSync(join(FIX, "styled.webm")));
   });
 
   test("custom style (AdaIN) applies any uploaded painting in the browser", async ({ page }) => {
@@ -200,6 +205,31 @@ test.describe("Neural Style Studio", () => {
     await expect(page).toHaveURL(/#\/image/, { timeout: 10_000 });
   });
 
+  test("logging in for a board returns to it, and nowhere else", async ({ page }) => {
+    for (const [next, lands] of [["/boards", /\/boards$/], ["https://evil.example/boards", /#\/image$/], ["//evil.example", /#\/image$/]] as const) {
+      await page.goto("about:blank");
+      await page.goto(`/#/login?next=${encodeURIComponent(next)}`);
+      await page.locator("#af input[type=email]").fill("irein@neu.edu.tr");
+      await page.locator("#af input[type=password]").fill("starry-night-1");
+      await page.locator("#sb").click();
+      await expect(page, next).toHaveURL(lands);
+      await page.evaluate(() => localStorage.clear());
+    }
+  });
+
+  test("a title with code in it is shown as text, never run", async ({ page }) => {
+    const attack = (n: number) => `<img src=x onerror="window.hacked=${n}">`;
+    const work = {
+      id: 9, title: attack(1), kind: "image", style: "wave", media_url: `/x.png"><img src=x onerror="window.hacked=2">`, poster_url: null,
+      duration: "", likes: 0, views: 1, liked: false, created_at: new Date().toISOString(), client_id: attack(3), share_token: null, owner: { name: attack(4) },
+    };
+    await page.route("**/api/v2/share/evil/", (r) => r.fulfill({ json: work }));
+    await page.goto("/#/share/evil");
+    await expect(page.locator("main h1")).toHaveText(work.title);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => (window as unknown as { hacked?: number }).hacked)).toBeUndefined();
+  });
+
   test("signed-in gallery comes from the server and shares a public link", async ({ page, browser }) => {
     const work = {
       id: 7, title: "Golden Gate — Starry Night", kind: "image", style: "starry", media_url: "/media/gallery/7/a.jpg",
@@ -258,6 +288,51 @@ test.describe("Neural Style Studio", () => {
     await page.goto("/#/gallery");
     await expect(page.locator("main h1")).toHaveText("Guest");
     await expect(page.locator("#loginBtn")).toBeVisible();
+  });
+
+  test("the studio keeps its styling and icons without internet", async ({ page }) => {
+    const outside: string[] = [];
+    await page.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, (r) => {
+      outside.push(new URL(r.request().url()).host);
+      return r.abort();
+    });
+    await page.goto("/");
+    await expect(page.locator("header").first()).toHaveCSS("display", "flex"); // plain HTML would be "block"
+    const loaded = await page.evaluate(async () => {
+      await document.fonts.ready;
+      return ["Outfit", "Material Symbols Outlined"].map((f) => [...document.fonts].some((x) => x.family.includes(f) && x.status === "loaded"));
+    });
+    expect(loaded).toEqual([true, true]);
+    expect(outside).toEqual([]);
+    await page.screenshot({ path: "test-results/offline.png" });
+  });
+
+  test("Board in the menu leads to the boards page", async ({ page }) => {
+    await page.goto("/#/image");
+    await page.getByRole("link", { name: "Board", exact: true }).first().click();
+    await expect(page).toHaveURL(/\/boards$/);
+    await expect(page.getByRole("button", { name: "New board" })).toBeVisible();
+  });
+
+  test("webcam clips can be saved to the gallery, after signing in", async ({ page }) => {
+    let saved = "";
+    await page.route("**/api/v2/gallery/", (r) => {
+      if (r.request().method() !== "POST") return r.fallback();
+      saved = r.request().postDataBuffer()!.toString("latin1");
+      return r.fulfill({ status: 201, json: { id: 1, title: "Clip", kind: "webcam", style: "wave", media_url: "/m.webm", likes: 0, views: 0, liked: false, created_at: new Date().toISOString(), client_id: "c" } });
+    });
+    await page.goto("/#/webcam");
+    await expect(page.locator("#cs")).toHaveText(/Camera active|demo feed/, { timeout: 20_000 });
+    await page.locator("#recBtn").click();
+    await page.waitForTimeout(1500);
+    await page.locator("#recBtn").click();
+    await page.getByRole("button", { name: "Save to gallery" }).first().click({ force: true });
+    await expect(page.locator("#af")).toBeVisible(); // guests sign in first
+    expect(saved).toBe("");
+    await page.locator("#af input[type=email]").fill("irein@neu.edu.tr");
+    await page.locator("#af input[type=password]").fill("any-value");
+    await page.locator("#sb").click();
+    await expect.poll(() => saved.includes('name="kind"') && saved.includes("webcam")).toBe(true);
   });
 
   test("an unsaved result can be got back from Sessions", async ({ page }) => {

@@ -310,3 +310,29 @@ type FromWorker =
 
 - **M1 (Oct 9)** was not met in code: the repo's last commit (May 19) has no whiteboard foundations. This spec, together with T1.2 and T2.1, closes M1.
 - **Inconsistency in the plan:** M2 (Nov 6) includes "ONNX Worker Integration", but the phase table schedules 4.0 for W8–W10 (Nov 16–27). Because T4.1 is already done (D7) and T4.2 depends only on T4.1, T4.2 can run in parallel with T3.x before the midterm freeze (Nov 7–13). T4.3 (which also needs T3.2) stays after midterms.
+
+---
+
+## 13. Status against the plan (28 December 2026)
+
+| Requirement | State | Evidence |
+|---|---|---|
+| Infinite canvas: pen, shapes, notes, pictures | Met | `web/e2e/board.spec.ts`, `board-features.spec.ts` |
+| Sync and presence, 100 ms or less (TC-E2E-01) | Met locally | `party/src/sync.integration.test.ts`, viewer writes refused there and in `supabase/tests/rls_test.sql` |
+| Board backup every 30 s and restore (§5) | Met; restore added on this date | `party/src/snapshots.test.ts` |
+| Style preview in the browser (TC-UNT-01) | Met | `web/src/ml`, `web/src/workers` tests |
+| Style an area with before/after (T4.3) | Met | `web/e2e/board-features.spec.ts` |
+| Flicker 35% lower (TC-INT-01) | Met: 60.8% lower, and every style on every clip passes, real street footage included | `docs/TEMPORAL.md` §6 |
+| Benchmark dashboard (T5.2) | Met | `/benchmarks` |
+| One sign-in for studio and boards (D2) | Met | `backend/accounts/tests.py`, `web/src/rooms/rooms.test.tsx` |
+| Rooms, roles, passcodes | Met; changing a member's role and the passcode limit added on this date | `web/src/rooms/rooms.test.tsx`, `rls_test.sql` |
+| Export PNG, SVG, MP4 | Met | `web/e2e/board-features.spec.ts` |
+| Accessibility and 55 FPS at 200 objects (TC-NFR-01) | Met | `web/e2e/board.spec.ts` |
+
+**Built differently from this spec**
+
+- **D2, one identity.** There is one sign-in, but Django owns it, not Supabase. Someone logged in to the studio (password or Google) gets a Supabase session for boards through `POST /accounts/board-session/`, so the database rules and the sync server still check a Supabase token.
+- **§7.2 video jobs** run through `/style_transfer/webcam-video/` and `/api/v2/adain/video/`, not `/api/v2/video/jobs/`, so `video_jobs` stays empty.
+- **§7.3 evaluation runs** are scripts whose results are committed and shown on `/benchmarks`. There is no `/api/v2/eval/` endpoint.
+- **§1 scope.** AdaIN, live streaming and the gallery were outside the plan and were built as well.
+

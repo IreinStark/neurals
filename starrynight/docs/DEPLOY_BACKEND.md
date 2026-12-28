@@ -38,6 +38,13 @@ Vercel → project → **Settings → Environment Variables** (Production):
 Then **Deployments → … → Redeploy**. Rewrites are fixed at build time, so the variable only
 takes effect after a new build.
 
+### The board needs a sync server too
+
+`/board` pages connect to PartyKit, which neither Vercel nor Render runs. Until it is hosted, boards on the
+live site stay on "Can't reach sync server". They work on your own machine (`npm run dev` in `party/`).
+To host it: `npx partykit deploy` in `party/`, set `NEXT_PUBLIC_PARTYKIT_HOST` in Vercel to the address it
+prints, and redeploy. The hosted server refuses everyone until accounts are on (see [BOARD.md](./BOARD.md)).
+
 ## 4. Google Cloud Console
 
 OAuth client → **Authorized JavaScript origins**: `https://neurals-mauve.vercel.app`
@@ -51,6 +58,8 @@ OAuth client → **Authorized JavaScript origins**: `https://neurals-mauve.verce
 | `DJANGO_SECRET_KEY` | yes | long random string (Render generates it) |
 | `DATABASE_URL` | yes | Postgres connection string |
 | `ALLOWED_HOSTS` | yes | `neurals-mauve.vercel.app` (the Render host is added automatically) |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | for boards with accounts | The boards project, see `BOARD.md`. The key is a secret |
+| `ENABLE_ADMIN` | no | `true` turns on Django's `/admin/`. Off on a public host, because its login has no guessing limit |
 | `FRONTEND_URL` | yes | `https://neurals-mauve.vercel.app` (used in password-reset emails) |
 | `PUBLIC_BASE_URL` | yes | `https://neurals-mauve.vercel.app` (used in share links) |
 | `DJANGO_DEBUG` | no | `false` (the Dockerfile sets it) |

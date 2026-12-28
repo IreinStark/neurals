@@ -29,7 +29,7 @@ from rest_framework_simplejwt.token_blacklist.models import (
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.exceptions import TokenError
 
-from .throttles import AuthThrottle
+from .throttles import AccountThrottle, AuthThrottle
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ class LoginView(TokenObtainPairView):
     queryset = User.objects.all()
     permission_classes = (AllowAny,)
     serializer_class = CustomJWTSerializer
-    throttle_classes = (AuthThrottle,)
+    throttle_classes = (AuthThrottle, AccountThrottle)
 
 
 class RegisterView(generics.CreateAPIView):
@@ -88,7 +88,7 @@ class LogoutAllView(APIView):
 @api_view(["POST"])
 @authentication_classes([])
 @permission_classes([AllowAny])
-@throttle_classes([AuthThrottle])
+@throttle_classes([AuthThrottle, AccountThrottle])
 def forgot_password_view(request):
     email = str(request.data.get("email", "")).strip().lower()
     if not email:

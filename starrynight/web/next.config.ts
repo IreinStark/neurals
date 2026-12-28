@@ -6,6 +6,12 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Django URLs end in "/"; keep them intact instead of redirecting to the slash-less form.
   skipTrailingSlashRedirect: true,
+  experimental: {
+    // The Django proxy below buffers request bodies and cuts them off at 10MB by default, which
+    // truncates webcam/video uploads (Django resets the connection). Match Django's 100MB limit
+    // (style_transfer/views.py MAX_UPLOAD_BYTES).
+    middlewareClientMaxBodySize: "100mb",
+  },
   // Same-origin proxy to Django so the browser never needs CORS for the v2 API or media.
   async rewrites() {
     return [
@@ -25,6 +31,18 @@ const nextConfig: NextConfig = {
       { source: "/s/:token", destination: `${djangoUrl}/s/:token/` },
     ];
   },
+  // The studio's screens live behind "#". People type or share the short form, so send them there.
+  async redirects() {
+    return [
+      ...["image", "webcam", "video-upload", "gallery", "forgot"].map((screen) => ({
+        source: `/${screen}`,
+        destination: `/#/${screen}`,
+        permanent: false,
+      })),
+      { source: "/video", destination: "/#/video-upload", permanent: false },
+      { source: "/board", destination: "/boards", permanent: false },
+    ];
+  },
   async headers() {
     // Google Sign-In needs to talk to its popup and load its button in an iframe, so the studio page
     // can't be fully cross-origin isolated (that would only enable multi-threaded WASM).
@@ -34,6 +52,16 @@ const nextConfig: NextConfig = {
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     ];
     return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          // No other site may show this one in a frame (that could trick people into clicking things).
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" },
+        ],
+      },
       { source: "/", headers: signIn },
       { source: "/studio/:path*", headers: signIn },
       {
