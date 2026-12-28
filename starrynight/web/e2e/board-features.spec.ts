@@ -47,6 +47,8 @@ async function picture(page: Page, width = 640, height = 480, noise = false) {
 }
 
 async function save(page: Page, format: "PNG" | "SVG" | "MP4") {
+  const menu = page.getByRole("button", { name: "Save", exact: true });
+  if ((await menu.getAttribute("aria-expanded")) === "false") await menu.click();
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 60_000 }),
     page.getByRole("button", { name: format, exact: true }).click(),
@@ -147,7 +149,9 @@ test.describe("board features", () => {
 
   test("the board saves as PNG, SVG and video", async ({ browser }) => {
     const a = await openBoard(browser, room());
+    await a.getByRole("button", { name: "Save", exact: true }).click();
     await expect(a.getByRole("button", { name: "PNG", exact: true })).toBeDisabled(); // nothing to save yet
+    await a.keyboard.press("Escape");
     await a.keyboard.press("p");
     await drag(a, [300, 300], [420, 360]);
     await a.keyboard.press("a");

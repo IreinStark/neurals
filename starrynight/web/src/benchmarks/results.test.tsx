@@ -39,9 +39,12 @@ describe("results", () => {
   it("matches the figures in docs/TEMPORAL.md for the repo's own results", () => {
     const b = loadBenchmarks(join(process.cwd(), "..", "backend", "evaluation", "results"));
     expect(b.temporal!.rows.length).toBeGreaterThanOrEqual(9);
-    if (b.temporal!.run === "temporal_20261027_090100") {
-      expect(b.temporal!.reductionPct).toBeCloseTo(28.97, 1);
-      expect(b.temporal!.sharpnessPct).toBeCloseTo(90.93, 1);
+    // TC-INT-01: at least 35% less flicker than styling every frame alone, and not by blurring
+    expect(b.temporal!.reductionPct).toBeGreaterThanOrEqual(35);
+    expect(b.temporal!.sharpnessPct).toBeGreaterThanOrEqual(85);
+    if (b.temporal!.run === "temporal_20261228_175751") {
+      expect(b.temporal!.reductionPct).toBeCloseTo(47.71, 1);
+      expect(b.temporal!.sharpnessPct).toBeCloseTo(89.26, 1);
     }
     expect([b.live, b.adain, b.image].every(Boolean)).toBe(true);
   });

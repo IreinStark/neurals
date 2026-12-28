@@ -68,6 +68,7 @@ Tests: `python manage.py test api_v2 style_transfer.tests`
 
 - `migrations/20261025000001_whiteboard_core.sql`: tables, role helpers, RPCs (`create_room`, `join_room`, `set_member_role`, `set_room_passcode`), RLS policies and column grants. `passcode_hash` is never readable by clients.
 - `migrations/20261025000002_board_assets_storage.sql`: the `board-assets` bucket and its storage policies (path `<room_id>/<file>`).
+- `migrations/20261228000001_passcode_attempts.sql`: after 5 wrong passcodes on a board, that account waits 10 minutes.
 
 **Apply to the Supabase project:** `supabase link --project-ref <ref>` and then `supabase db push` (run from `starrynight/`). You can also paste both files, in order, into the SQL editor.
 

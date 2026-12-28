@@ -82,6 +82,35 @@ class TemporalStabilizerTests(SimpleTestCase):
             a, b = full.step(content, styl), detail.step(content, styl)
         self.assertLess(_sharpness(a), _sharpness(b))
 
+    def test_a_fast_plain_object_is_not_smeared(self):
+        """Optical flow can't follow a flat disc moving 12 px a frame; those pixels must come from the new frame."""
+        background = _scene(w=400, h=160, seed=8)[:, :400]
+        s = TemporalStabilizer()
+        for i in range(12):
+            frame = background.copy()
+            cv2.circle(frame, (60 + i * 12, 80), 25, (30, 30, 230), -1)
+            out = s.step(frame, frame)
+        x = 60 + 11 * 12
+        near = np.abs(out.astype(int) - frame.astype(int))[45:115, x - 75 : x + 35]
+        self.assertLess(near.mean(), 4)
+
+    def test_texture_flicker_is_reduced_without_losing_sharpness(self):
+        """Strokes redrawn on every frame are carried along with the scene instead (TC-INT-01: at least 35% lower)."""
+        rng = np.random.default_rng(9)
+        content = _scene(seed=9)[:, :200]
+        strokes = rng.normal(0, 25, content.shape)
+        carried, colour_only = TemporalStabilizer(), TemporalStabilizer(detail_carry=0)
+        raw, a, b = [], [], []
+        for _ in range(12):
+            styl = np.clip(content + strokes + rng.normal(0, 15, content.shape), 0, 255).astype(np.uint8)
+            raw.append(styl)
+            a.append(carried.step(content, styl))
+            b.append(colour_only.step(content, styl))
+        change = lambda seq: np.mean([np.abs(p.astype(int) - q.astype(int)).mean() for p, q in zip(seq[4:], seq[5:])])  # noqa: E731
+        self.assertLess(change(a), 0.65 * change(raw))
+        self.assertLess(change(a), change(b))
+        self.assertGreater(_sharpness(a[-1]), 0.75 * _sharpness(raw[-1]))
+
     def test_reset_starts_a_new_clip(self):
         s = TemporalStabilizer()
         a = _scene(seed=4)[:, :200]

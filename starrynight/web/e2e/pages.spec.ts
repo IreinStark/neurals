@@ -41,3 +41,21 @@ test("an unknown address says so and offers a way back", async ({ page }) => {
   await page.getByRole("link", { name: "Studio" }).click();
   await expect(page.locator("#cta")).toBeVisible();
 });
+
+test("search engines and shared links get what they need", async ({ page, request }) => {
+  for (const path of ["/", "/boards", "/benchmarks", "/privacy"]) {
+    await page.goto(path);
+    const meta = (q: string) => page.locator(q).first().getAttribute("content");
+    expect((await page.title()).length, path).toBeGreaterThan(10);
+    expect((await meta('meta[name="description"]'))!.length, path).toBeGreaterThan(80);
+    expect(await meta('meta[property="og:image"]'), path).toMatch(/^https:\/\/.+\/og\.png$/);
+  }
+  expect(await (await request.get("/robots.txt")).text()).toContain("Sitemap: https://");
+  expect(await (await request.get("/sitemap.xml")).text()).toContain("/benchmarks</loc>");
+  for (const file of ["/og.png", "/favicon.ico", "/icon.svg", "/apple-touch-icon.png", "/icon-192.png", "/site.webmanifest"]) {
+    expect((await request.get(file)).status(), file).toBe(200);
+  }
+  const headers = (await request.get("/boards")).headers();
+  expect(headers["content-security-policy"]).toContain("frame-ancestors 'self'");
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+});

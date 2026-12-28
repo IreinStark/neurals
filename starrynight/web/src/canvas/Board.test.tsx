@@ -257,7 +257,7 @@ describe("moving around", () => {
     expect(v()).toMatchObject({ x: 670, y: 415 });
     act(() => void stage().content.dispatchEvent(new WheelEvent("wheel", { deltaY: -20, ctrlKey: true, ...at(0, 0), cancelable: true })));
     expect(v().scale).toBeGreaterThan(1);
-    fireEvent.click(screen.getByRole("button", { name: "Fit" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Fit/ }));
     expect(v().scale).toBe(1);
     key("=", { metaKey: true });
     key("-", { metaKey: true });
@@ -300,17 +300,26 @@ describe("toolbar", () => {
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     await open();
-    fireEvent.click(screen.getByLabelText("Colour #e5484d"));
-    fireEvent.click(screen.getByLabelText("Stroke width 8"));
+    expect(screen.queryByLabelText("Colour #e5484d")).toBeNull(); // options appear with the tool that uses them
+    fireEvent.click(screen.getByRole("button", { name: "Sticky note" }));
     fireEvent.click(screen.getByLabelText(`Sticky colour ${STICKY_COLORS[1]}`));
     fireEvent.click(screen.getByRole("button", { name: "Pen" }));
+    fireEvent.click(screen.getByLabelText("Colour #e5484d"));
+    fireEvent.click(screen.getByLabelText("Stroke width 8"));
     expect(useCanvasStore.getState()).toMatchObject({ color: "#e5484d", strokeWidth: 8, stickyColor: STICKY_COLORS[1], tool: "pen" });
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy view link" })));
     expect(writeText.mock.calls[0]![0]).toContain("?role=viewer");
     writeText.mockRejectedValueOnce(new Error("blocked"));
     const prompt = vi.spyOn(window, "prompt").mockReturnValue(null);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy edit link" })));
     expect(prompt).toHaveBeenCalledOnce();
+    fireEvent.keyDown(screen.getByRole("group", { name: "Share" }), { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Share" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByText("Draw something first.")).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("group", { name: "Save" })).toBeNull();
   });
 
   it("saves the board", async () => {
@@ -319,6 +328,7 @@ describe("toolbar", () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     await open();
     await rect("a");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "SVG" })));
     await waitFor(() => expect(click).toHaveBeenCalledOnce());
     vi.stubGlobal("MediaRecorder", undefined);
@@ -417,7 +427,7 @@ describe("signed-in rooms", () => {
     const f = fakeSupabase();
     const session = { supabase: f.supabase, token: "old", user: { id: USER, name: "Irein" }, roomName: "Demo board" };
     const view = await open("editor", { roomId: ROOM, session });
-    expect(screen.getByText("· Demo board")).toBeTruthy();
+    expect(screen.getByText("Demo board")).toBeTruthy();
     expect(providers[0]!.params).toMatchObject({ token: "old", uid: USER });
     expect(providers[0]!.awareness.getLocalState()).toMatchObject({ user: { name: "Irein" } });
 

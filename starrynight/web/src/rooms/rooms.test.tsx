@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeSupabase, ROOM, USER } from "@/test/supabase";
 import { Lobby } from "./Lobby";
 import { RoomGate, type Admission } from "./RoomGate";
+import { Members } from "./Members";
 import { createRoomsApi, parseRoomCode, roomError } from "./roomsApi";
 
 const push = vi.fn();
@@ -26,6 +27,7 @@ describe("rooms API", () => {
   it.each([
     ["invalid_passcode", "passcode_needed"],
     ["invalid_passcode_length", "invalid"],
+    ["too_many_attempts", "passcode_needed"],
     ["room_not_found", "not_found"],
     ["not_authenticated", "signed_out"],
     ["JWT expired", "signed_out"],
@@ -137,5 +139,27 @@ describe("Lobby", () => {
     click("Create account");
     expect((await screen.findByRole("status")).textContent).toContain("Check your email");
     expect(f.client.auth.signUp).toHaveBeenCalledWith(expect.objectContaining({ email: "f@neu.edu.tr", options: expect.objectContaining({ data: { display_name: "Festus" } }) }));
+  });
+});
+
+describe("people on a board", () => {
+  it("lets the owner change what someone may do", async () => {
+    const f = fakeSupabase({ role: "owner" });
+    render(<Members api={createRoomsApi(f.supabase)} roomId={ROOM} userId={USER} isOwner />);
+    const festus = await screen.findByLabelText<HTMLSelectElement>("What Festus can do");
+    expect(screen.getAllByRole("listitem").map((li) => li.firstChild!.textContent)).toEqual(["Irein (you)", "Festus", "Someone"]);
+    fireEvent.change(festus, { target: { value: "viewer" } });
+    await screen.findByText(/Festus can only view/);
+    expect(f.rpc).toHaveBeenCalledWith("set_member_role", { p_room_id: ROOM, p_user_id: "festus", p_role: "viewer" });
+    expect(festus.value).toBe("viewer");
+  });
+
+  it("shows roles without controls to everyone else, and explains a refusal", async () => {
+    const f = fakeSupabase({ role: "editor" });
+    const api = createRoomsApi(f.supabase);
+    render(<Members api={api} roomId={ROOM} userId="festus" isOwner={false} />);
+    await screen.findByText("Festus (you)");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    await expect(api.setRole(ROOM, USER, "viewer")).rejects.toThrow("Only the owner");
   });
 });

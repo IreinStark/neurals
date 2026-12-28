@@ -166,6 +166,19 @@ test.describe("Neural Style Studio", () => {
     await expect(page).toHaveURL(/#\/image/, { timeout: 10_000 });
   });
 
+  test("a title with code in it is shown as text, never run", async ({ page }) => {
+    const attack = (n: number) => `<img src=x onerror="window.hacked=${n}">`;
+    const work = {
+      id: 9, title: attack(1), kind: "image", style: "wave", media_url: `/x.png"><img src=x onerror="window.hacked=2">`, poster_url: null,
+      duration: "", likes: 0, views: 1, liked: false, created_at: new Date().toISOString(), client_id: attack(3), share_token: null, owner: { name: attack(4) },
+    };
+    await page.route("**/api/v2/share/evil/", (r) => r.fulfill({ json: work }));
+    await page.goto("/#/share/evil");
+    await expect(page.locator("main h1")).toHaveText(work.title);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => (window as unknown as { hacked?: number }).hacked)).toBeUndefined();
+  });
+
   test("signed-in gallery comes from the server and shares a public link", async ({ page, browser }) => {
     const work = {
       id: 7, title: "Golden Gate — Starry Night", kind: "image", style: "starry", media_url: "/media/gallery/7/a.jpg",

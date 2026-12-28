@@ -3,7 +3,10 @@ import { notFound } from "next/navigation";
 import type { Role } from "@/contracts/board";
 import { BoardClient } from "./BoardClient";
 
-export const metadata: Metadata = { title: "Board · StarryNight" };
+export const metadata: Metadata = {
+  title: "Board",
+  robots: { index: false }, // a board link is an invitation, not a public page
+};
 
 const ROOM_RE = /^[a-z0-9][a-z0-9-]{0,63}$/i;
 

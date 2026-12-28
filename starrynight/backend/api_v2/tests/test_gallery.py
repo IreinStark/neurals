@@ -64,6 +64,15 @@ class GalleryApiTests(APITestCase):
         self.assertEqual(r.data["stats"]["used_bytes"], r.data["works"][0]["size_bytes"])
         self.assertEqual(r.data["stats"]["quota_bytes"], 10 * 1024 * 1024)
 
+    def test_checks_what_the_file_really_is(self):
+        """The label comes from the browser and can lie; the first bytes decide."""
+        page = b"<html><script>alert(1)</script></html>"
+        self.assertEqual(self.save(media=_file("x.jpg", page, "image/jpeg")).status_code, 400)
+        self.assertEqual(self.save(media=_file("x.svg", b"<svg onload='alert(1)'/>", "image/png")).status_code, 400)
+        self.assertEqual(self.save(poster=_file("p.jpg", page)).status_code, 400)
+        png = cv2.imencode(".png", np.zeros((4, 4, 3), np.uint8))[1].tobytes()
+        self.assertTrue(self.save(media=_file("x.jpg", png, "image/jpeg")).data["media_url"].endswith(".png"))
+
     def test_users_only_see_their_own_works(self):
         self.save()
         self.as_user(self.bob)

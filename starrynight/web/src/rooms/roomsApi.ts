@@ -13,6 +13,12 @@ export interface Room {
   isOwner: boolean;
 }
 
+export interface Member {
+  id: string;
+  name: string;
+  role: Role;
+}
+
 export type RoomErrorCode = "passcode_needed" | "not_found" | "signed_out" | "invalid" | "failed";
 
 export class RoomError extends Error {
@@ -31,8 +37,10 @@ export function roomError(raw: { message?: string; code?: string } | null): Room
   const m = raw?.message ?? "";
   if (m.includes("invalid_passcode_length")) return new RoomError("invalid", "A passcode needs 4 to 64 characters.");
   if (m.includes("invalid_passcode")) return new RoomError("passcode_needed", "That passcode is not right.");
+  if (m.includes("too_many_attempts")) return new RoomError("passcode_needed", "Too many wrong passcodes. Wait 10 minutes and try again.");
   if (m.includes("room_not_found")) return new RoomError("not_found", "There is no board with this code.");
   if (m.includes("not_authenticated") || /jwt/i.test(m)) return new RoomError("signed_out", "Sign in again to continue.");
+  if (m.includes("forbidden")) return new RoomError("invalid", "Only the owner can change what people may do.");
   if (m.includes("rooms_name_check")) return new RoomError("invalid", "A board name needs 1 to 80 characters.");
   return new RoomError("failed", "The board service didn't answer. Check your connection and try again.");
 }
@@ -59,12 +67,33 @@ export function createRoomsApi(supabase: SupabaseClient) {
     async join(roomId: string, passcode?: string): Promise<Role> {
       const { data, error } = await supabase.rpc("join_room", { p_room_id: roomId, p_passcode: passcode ? passcode : null });
       if (error) throw roomError(error);
+      if (!data) throw roomError({ message: "invalid_passcode" }); // the database answers null for a wrong passcode
       return data as Role;
     },
 
     async name(roomId: string): Promise<string | null> {
       const { data } = await supabase.from("rooms").select("name").eq("id", roomId).maybeSingle();
       return (data as { name: string } | null)?.name ?? null;
+    },
+
+    /** Everyone on a board, the owner first. */
+    async members(roomId: string): Promise<Member[]> {
+      const { data, error } = await supabase.from("room_members").select("user_id, role").eq("room_id", roomId).order("user_id");
+      if (error) throw roomError(error);
+      const rows = data as Array<{ user_id: string; role: Role }>;
+      const { data: people } = await supabase
+        .from("profiles")
+        .select("id, display_name")
+        .in("id", rows.map((r) => r.user_id));
+      const names = new Map((people as Array<{ id: string; display_name: string }> | null)?.map((p) => [p.id, p.display_name]));
+      return rows
+        .map((r) => ({ id: r.user_id, name: names.get(r.user_id) || "Someone", role: r.role }))
+        .sort((a, b) => Number(b.role === "owner") - Number(a.role === "owner") || a.name.localeCompare(b.name));
+    },
+
+    async setRole(roomId: string, memberId: string, role: Role): Promise<void> {
+      const { error } = await supabase.rpc("set_member_role", { p_room_id: roomId, p_user_id: memberId, p_role: role });
+      if (error) throw roomError(error);
     },
 
     /** Boards the signed-in person belongs to, newest first. */

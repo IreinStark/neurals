@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Arrow, Ellipse, Group, Layer, Line, Rect, Shape, Stage, Text, Transformer } from "react-konva";
 import type { BoardNode, Role } from "@/contracts/board";
 import { canEdit, computeLocks, lockedForMe, remotePeers } from "@/collab/presence";
-import { addNode, deleteNodes, getNodes, listNodes, updateNode } from "@/collab/schema";
+import { addNode, deleteNodes, getNodes, listNodes, readNode, updateNode } from "@/collab/schema";
 import { useBoard, type BoardUser } from "@/collab/useBoard";
 import { embeddedStore, importImage, supabaseStore, type AssetStore } from "./assets";
 import { DragTracker } from "./dragTracker";
@@ -25,6 +25,8 @@ import { simplifyFlatPoints } from "./simplify";
 import { SpatialGrid } from "./spatial";
 import { StickyEditor } from "./StickyEditor";
 import { TOOL_SHORTCUTS, useCanvasStore } from "./store";
+import { Members } from "@/rooms/Members";
+import { createRoomsApi } from "@/rooms/roomsApi";
 import { Toolbar } from "./Toolbar";
 import {
   fitRect,
@@ -90,6 +92,7 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
   const board = useBoard(roomId, role, session?.token, session?.user);
   const supabase = session?.supabase;
   const userId = session?.user.id;
+  const roomsApi = useMemo(() => (supabase ? createRoomsApi(supabase) : null), [supabase]);
   const assets = useMemo<AssetStore>(
     () => (supabase && userId ? supabaseStore(supabase, roomId, userId) : embeddedStore()),
     [supabase, roomId, userId],
@@ -407,6 +410,7 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
   const panning = spaceDown || tool === "pan";
 
   const onStagePointerDown = (e: Konva.KonvaEventObject<PointerEvent>) => {
+    if (editingStickyId) setEditingSticky(null); // the text is saved as it is typed
     const screen = pointerScreen();
     const world = pointerWorld();
     if (!screen || !world) return;
@@ -673,9 +677,12 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
   // ------------------------------------------------------------------ render ---
   const cursor = panning ? (draft?.kind === "pan" ? "grabbing" : "grab") : tool === "select" ? "default" : "crosshair";
   const s = viewport.scale;
+  // A new note reaches `nodes` one frame late. Read it from the document, so typing can start at once.
+  const editingMap = editingStickyId ? getNodes(board.doc).get(editingStickyId) : undefined;
+  const editingNode = editingStickyId ? (nodesById.get(editingStickyId) ?? (editingMap && readNode(editingMap))) : undefined;
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-background">
+    <div className="fixed inset-0 overflow-hidden bg-paper">
       <Toolbar
         board={board}
         editable={editable}
@@ -693,12 +700,17 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
         notice={notice}
         exporting={exporting}
         roomName={session?.roomName}
+        members={roomsApi && userId && <Members api={roomsApi} roomId={roomId} userId={userId} isOwner={role === "owner"} />}
       />
       <div
         ref={containerRef}
         className="absolute inset-0"
         style={{ cursor }}
         data-testid="board-canvas"
+        onMouseDown={(e) => {
+          // This press just opened a note for typing: without this the browser moves the focus away again.
+          if (useCanvasStore.getState().editingStickyId) e.preventDefault();
+        }}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
@@ -761,8 +773,8 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
                 flipEnabled={false}
                 ignoreStroke
                 anchorSize={8}
-                borderStroke="#2f4cdd"
-                anchorStroke="#2f4cdd"
+                borderStroke="#6554dc"
+                anchorStroke="#6554dc"
                 onTransformEnd={onTransformEnd}
                 boundBoxFunc={(oldBox, newBox) => (newBox.width < 8 || newBox.height < 8 ? oldBox : newBox)}
               />
@@ -812,8 +824,8 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
                     width: draft.end.x - draft.start.x,
                     height: draft.end.y - draft.start.y,
                   })}
-                  fill="rgba(47,76,221,0.08)"
-                  stroke="#2f4cdd"
+                  fill="rgba(101,84,220,0.1)"
+                  stroke="#6554dc"
                   strokeWidth={1}
                   strokeScaleEnabled={false}
                 />
@@ -875,13 +887,8 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
         />
       )}
 
-      {editingStickyId && nodesById.get(editingStickyId)?.type === "sticky" && (
-        <StickyEditor
-          doc={board.doc}
-          node={nodesById.get(editingStickyId) as Extract<BoardNode, { type: "sticky" }>}
-          viewport={viewport}
-          onClose={() => setEditingSticky(null)}
-        />
+      {editingNode?.type === "sticky" && (
+        <StickyEditor key={editingNode.id} doc={board.doc} node={editingNode} viewport={viewport} onClose={() => setEditingSticky(null)} />
       )}
     </div>
   );

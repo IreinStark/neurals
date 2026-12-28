@@ -72,6 +72,8 @@ if os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
 if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 60 * 60 * 24 * 30
+    SECURE_CONTENT_TYPE_NOSNIFF = True
 
 CORS_ORIGIN_WHITELIST = (
     "http://localhost:3000",
@@ -116,8 +118,15 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ],
-    "DEFAULT_THROTTLE_RATES": {"auth": os.environ.get("AUTH_RATE_LIMIT", "30/min")},
+    "DEFAULT_THROTTLE_RATES": {
+        "auth": os.environ.get("AUTH_RATE_LIMIT", "30/min"),
+        "account": os.environ.get("ACCOUNT_RATE_LIMIT", "10/min"),
+    },
 }
+if not DEBUG:  # JSON only on a public host: no clickable API pages
+    REST_FRAMEWORK["DEFAULT_RENDERER_CLASSES"] = ["rest_framework.renderers.JSONRenderer"]
+# Django's admin has its own login form without a guessing limit, so a public host leaves it off.
+ENABLE_ADMIN = _flag("ENABLE_ADMIN", "true" if DEBUG else "false")
 
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',

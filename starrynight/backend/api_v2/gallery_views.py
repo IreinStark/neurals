@@ -97,12 +97,26 @@ EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
               "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov"}
 
 
-def _content_type(upload):
-    return (getattr(upload, "content_type", "") or "").split(";")[0].strip().lower()
+def sniff(upload) -> str:
+    """What a file really is, from its first bytes. The browser's label can say anything."""
+    upload.seek(0)
+    head = upload.read(16)
+    upload.seek(0)
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    if head.startswith(b"\x1a\x45\xdf\xa3"):
+        return "video/webm"
+    if head[4:8] == b"ftyp":
+        return "video/quicktime" if head[8:12] == b"qt  " else "video/mp4"
+    return ""
 
 
 def _validate_upload(upload, kind):
-    ctype = _content_type(upload)
+    ctype = sniff(upload)
     if kind == Artwork.KIND_IMAGE:
         if ctype not in IMAGE_TYPES:
             return error_response(400, "invalid_media", "Images must be JPEG, PNG or WebP.")
@@ -144,7 +158,7 @@ def gallery(request):
     if err:
         return err
     if poster is not None:
-        if (getattr(poster, "content_type", "") or "") not in IMAGE_TYPES or poster.size > MAX_IMAGE_BYTES:
+        if sniff(poster) not in IMAGE_TYPES or poster.size > MAX_IMAGE_BYTES:
             return error_response(400, "invalid_poster", "The poster must be an image under 15 MB.")
     client_id = (request.data.get("client_id") or "")[:32]
     if client_id:
@@ -161,9 +175,9 @@ def gallery(request):
     art = Artwork(owner=user, kind=kind, title=title, style=(request.data.get("style") or "")[:64],
                   duration=(request.data.get("duration") or "")[:8], size_bytes=size, client_id=client_id)
     # never trust the client's filename: "x.html" or "x.pth" must not end up on disk
-    art.media.save("work" + EXTENSIONS[_content_type(media)], media, save=False)
+    art.media.save("work" + EXTENSIONS[sniff(media)], media, save=False)
     if poster is not None:
-        art.poster.save("poster.jpg", poster, save=False)
+        art.poster.save("poster" + EXTENSIONS[sniff(poster)], poster, save=False)
     art.save()
     return Response(serialize(request, art, False), status=201)
 

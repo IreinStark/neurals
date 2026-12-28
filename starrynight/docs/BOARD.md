@@ -34,7 +34,7 @@ WebM, so there the file is a `.webm` and the app says so.
 Without these settings anyone with a board's link can open it. With them, people sign in, and the
 database decides their role.
 
-1. Create a Supabase project and run both files in `supabase/migrations/`, in order.
+1. Create a Supabase project and run every file in `supabase/migrations/`, in order.
 2. Web (`web/.env.local`, or Vercel): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Rebuild.
 3. Sync server: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. The service role key bypasses all database
    rules: never put it in the web app or in Git.

@@ -52,7 +52,7 @@ test.describe("collaborative board", () => {
     await drag(a, [500, 300], [700, 450]);
 
     await expect.poll(() => nodes(b).then((n) => n.map((x) => x.type))).toEqual(["rect"]);
-    await expect(b.getByTestId("node-count")).toHaveText("1 objects");
+    await expect(b.getByTestId("node-count")).toHaveText("1 object");
     await expect(a.getByTestId("peer-count")).toHaveText("2 here");
   });
 
@@ -200,4 +200,34 @@ test.describe("collaborative board", () => {
     console.log(`fps while panning 200 nodes: ${fps.toFixed(1)}`);
     expect(fps).toBeGreaterThanOrEqual(55);
   });
+});
+
+test("the board fits a phone, and ink shows in dark mode", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, colorScheme: "dark" });
+  const page = await context.newPage();
+  await page.goto(`/board/phone-${Date.now().toString(36)}`);
+  await expect(page.getByTestId("connection-status")).toContainText("Live", { timeout: 15_000 });
+  for (const button of await page.getByRole("button").all()) {
+    const box = await button.boundingBox();
+    if (box) expect(box.x >= 0 && box.x + box.width <= 390, await button.getAttribute("aria-label") ?? "button").toBe(true);
+  }
+  // the default ink is near-black, so the paper must stay light whatever the theme
+  const paper = await page.getByTestId("board-canvas").evaluate((el) => getComputedStyle(el.parentElement!).backgroundColor);
+  expect(paper).toBe("rgb(246, 247, 251)");
+  await context.close();
+});
+
+test("fast typing in a sticky note keeps every letter in order", async ({ browser }) => {
+  const page = await openBoard(browser, `typing-${Date.now().toString(36)}`);
+  const text = "Sky first, then the hills. Style it at the end.";
+  await page.keyboard.press("r");
+  await drag(page, [500, 520], [700, 600]); // a busy page draws the new note sooner, which used to steal its focus
+  for (const x of [400, 800]) {
+    await page.keyboard.press("n");
+    await page.mouse.click(x, 300);
+    await page.keyboard.type(text);
+    await expect(page.getByLabel("Sticky note text")).toHaveValue(text);
+    await page.keyboard.press("Escape");
+  }
+  await expect.poll(() => nodes(page).then((all) => all.flatMap((n) => (n.type === "sticky" ? [n.text] : [])))).toEqual([text, text]);
 });

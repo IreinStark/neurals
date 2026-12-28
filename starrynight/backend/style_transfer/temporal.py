@@ -10,7 +10,7 @@ with no retraining (in the spirit of Ruder et al. 2016's flow-based initialisati
 
   S_t        per-frame stylized frame t
   W(O_{t-1}) previous *output* warped into frame t with backward optical flow (t → t−1)
-  M_t        reliability mask: forward–backward flow consistency, in-bounds, softened
+  M_t        reliability mask: forward–backward flow consistency, moved content matches, in-bounds, softened
   λ          temporal blend (0 = per-frame, → 1 = maximally smooth)
 
 Occluded / newly revealed pixels (M_t = 0) take the fresh stylization, so moving objects
@@ -24,9 +24,16 @@ and the current frame's high-frequency detail (σ = detail_sigma) is added back:
 
     O_t = G_σ * [M_t ⊙ (λ W(O_{t-1}) + (1−λ) S_t) + (1−M_t) ⊙ S_t]  +  (S_t − G_σ * S_t)
 
-This stabilises colour / shape flicker while keeping the texture sharp; the remaining flicker is
-texture-level and needs temporal *training* (ReCoNet) to remove. ``detail_sigma=0`` gives plain
-full-frame blending (smoothest, but blurrier).
+Texture carry (``detail_carry``): most of the remaining flicker is brush texture redrawn differently
+on every frame. A share τ of the texture therefore also comes from the previous output, moved along
+the flow and masked the same way, so strokes travel with the scene. Averaging two textures weakens
+both, so the result is scaled back to the local strength of this frame's own texture:
+
+    H_t = g ⊙ (τM_t ⊙ H(W(O_{t-1})) + (1−τM_t) ⊙ H(S_t)),   H(x) = x − G_σ * x
+
+The previous output is kept in floating point and warped with Lanczos resampling, because rounding
+and linear resampling on every frame are what blurred earlier versions. ``detail_carry=0`` switches
+it off; ``detail_sigma=0`` gives plain full-frame blending (smoothest, but blurry).
 """
 from __future__ import annotations
 
@@ -43,6 +50,16 @@ def _farneback(a_gray: np.ndarray, b_gray: np.ndarray) -> np.ndarray:
     )
 
 
+def _texture_energy(detail: np.ndarray) -> np.ndarray:
+    """Local strength of a texture layer (mean square over colour, averaged over a small area)."""
+    return cv2.GaussianBlur(np.mean(detail * detail, axis=2), (0, 0), 4.0)
+
+
+def _local_contrast(gray: np.ndarray) -> np.ndarray:
+    g = gray.astype(np.float32)
+    return np.sqrt(np.maximum(cv2.blur(g * g, (5, 5)) - cv2.blur(g, (5, 5)) ** 2, 0))
+
+
 def _remap(img: np.ndarray, flow: np.ndarray, border=cv2.BORDER_REPLICATE) -> np.ndarray:
     h, w = flow.shape[:2]
     gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
@@ -53,10 +70,12 @@ def _remap(img: np.ndarray, flow: np.ndarray, border=cv2.BORDER_REPLICATE) -> np
 class TemporalStabilizer:
     """Stateful: feed frames in order with `step(content, stylized)`. Call `reset()` between clips."""
 
-    blend: float = 0.7
+    blend: float = 0.8
     detail_sigma: float = 1.0
+    detail_carry: float = 0.6
     flow_scale: float = 0.5
     consistency_px: float = 1.5
+    match_tolerance: float = 10.0
     mask_blur: int = 7
     _prev_gray: Optional[np.ndarray] = field(default=None, init=False, repr=False)
     _prev_out: Optional[np.ndarray] = field(default=None, init=False, repr=False)
@@ -89,7 +108,7 @@ class TemporalStabilizer:
         gray = cv2.cvtColor(content_bgr, cv2.COLOR_BGR2GRAY)
 
         if self._prev_gray is None or self._prev_gray.shape != gray.shape or self.blend <= 0:
-            self._prev_gray, self._prev_out = gray, stylized_bgr.copy()
+            self._prev_gray, self._prev_out = gray, stylized_bgr.astype(np.float32)
             self.last_mask_mean = 0.0
             return stylized_bgr
 
@@ -103,28 +122,44 @@ class TemporalStabilizer:
         err = np.hypot(back[..., 0] + fwd_at[..., 0], back[..., 1] + fwd_at[..., 1])
         motion = np.hypot(back[..., 0], back[..., 1])
         reliable = (err < self.consistency_px + 0.05 * motion) & (mx >= 0) & (mx <= w - 1) & (my >= 0) & (my <= h - 1)
+        # Flow can agree with itself and still be wrong (a plain object crossing the frame), so the moved
+        # previous content also has to look like this frame. Averaging over 5×5 px ignores sensor noise.
+        moved = _remap(self._prev_gray, back)
+        mismatch = cv2.blur(cv2.absdiff(moved, gray).astype(np.float32), (5, 5))
+        # Busy texture differs more from tiny alignment errors, so the limit grows a little with contrast.
+        contrast = np.minimum(_local_contrast(gray), _local_contrast(moved))
+        reliable &= mismatch < self.match_tolerance + np.minimum(0.5 * contrast, 6.0)
         mask = reliable.astype(np.float32)
         if self.mask_blur > 1:
             k = self.mask_blur | 1
             mask = cv2.GaussianBlur(mask, (k, k), 0) * reliable  # soften edges, keep holes hard
         self.last_mask_mean = float(mask.mean())
 
-        warped = cv2.remap(self._prev_out, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
+        carry_detail = self.detail_sigma > 0 and self.detail_carry > 0
+        interpolation = cv2.INTER_LANCZOS4 if carry_detail else cv2.INTER_LINEAR
+        warped = cv2.remap(self._prev_out, mx, my, interpolation, borderMode=cv2.BORDER_REPLICATE)
         cur = stylized_bgr.astype(np.float32)
-        m = (self.blend * mask)[..., None]
-        blended = m * warped + (1.0 - m) * cur
+        m = mask[..., None]
         if self.detail_sigma > 0:
-            # temporal blend for low frequencies only; keep this frame's fine texture
-            blended = cv2.GaussianBlur(blended, (0, 0), self.detail_sigma) + (
-                cur - cv2.GaussianBlur(cur, (0, 0), self.detail_sigma)
-            )
-        out = np.clip(blended, 0, 255).astype(np.uint8)
+            low_prev = cv2.GaussianBlur(warped, (0, 0), self.detail_sigma)
+            low_cur = cv2.GaussianBlur(cur, (0, 0), self.detail_sigma)
+            low = low_cur + self.blend * m * (low_prev - low_cur)
+            fresh = cur - low_cur
+            detail = fresh
+            if carry_detail:
+                detail = fresh + self.detail_carry * m * ((warped - low_prev) - fresh)
+                gain = np.sqrt((_texture_energy(fresh) + 1.0) / (_texture_energy(detail) + 1.0))
+                detail = detail * np.clip(gain, 1.0, 1.6)[..., None]
+            out = low + detail
+        else:
+            out = cur + self.blend * m * (warped - cur)
+        out = np.clip(out, 0, 255).astype(np.float32)
 
         self._prev_gray, self._prev_out = gray, out
-        return out
+        return np.rint(out).astype(np.uint8)
 
 
-def stabilize_frames(contents, stylized, blend: float = 0.7, detail_sigma: float = 1.0):
+def stabilize_frames(contents, stylized, blend: float = 0.8, detail_sigma: float = 1.0, detail_carry: float = 0.6):
     """Convenience: stabilize two aligned frame sequences (lists of BGR arrays)."""
-    stab = TemporalStabilizer(blend=blend, detail_sigma=detail_sigma)
+    stab = TemporalStabilizer(blend=blend, detail_sigma=detail_sigma, detail_carry=detail_carry)
     return [stab.step(c, s) for c, s in zip(contents, stylized)]

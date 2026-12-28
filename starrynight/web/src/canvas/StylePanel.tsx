@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import type { BoardConnection } from "@/collab/useBoard";
+import { panel, picked, quiet, strong } from "./chrome";
 import type { StyleId } from "@/contracts/styles";
 import { resultToCanvas, StyleClient } from "@/ml/styleClient";
 import { encodeForStore, type AssetStore } from "./assets";
@@ -33,8 +34,6 @@ export interface StylePanelProps {
 }
 
 type Status = { kind: "idle" } | { kind: "working" } | { kind: "saving" } | { kind: "error"; message: string };
-
-const button = "rounded-md border border-border bg-surface px-3 py-1.5 text-sm hover:bg-background disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-accent";
 
 export function StylePanel({ board, region, viewport, assets, onClose, onCommitted, onTelemetry, getClient = defaultClient }: StylePanelProps) {
   const [styleId, setStyleId] = useState<StyleId | null>(null);
@@ -98,18 +97,18 @@ export function StylePanel({ board, region, viewport, assets, onClose, onCommitt
 
   return (
     <>
-      <div className="absolute z-[5] outline-2 outline-dashed outline-accent" style={box} data-testid="style-region">
+      <div className="absolute z-[5] outline-2 outline-dashed outline-chrome-accent" style={box} data-testid="style-region">
         {styled && (
           <>
             <canvas ref={beforeRef} className="absolute inset-0 h-full w-full" />
             <canvas ref={afterRef} className="absolute inset-0 h-full w-full" style={{ clipPath: `inset(0 0 0 ${split}%)` }} />
-            <div className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-accent" style={{ left: `${split}%` }}>
-              <span className="absolute left-1/2 top-1/2 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-accent text-xs text-white shadow">
+            <div className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-chrome-accent" style={{ left: `${split}%` }}>
+              <span className="absolute left-1/2 top-1/2 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-chrome-accent text-xs text-white shadow">
                 ↔
               </span>
             </div>
-            <span className="pointer-events-none absolute left-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-xs text-white">Before</span>
-            <span className="pointer-events-none absolute right-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-xs text-white">After</span>
+            <span className="pointer-events-none absolute left-1 top-1 rounded bg-chrome px-2 py-0.5 text-xs text-white">Before</span>
+            <span className="pointer-events-none absolute right-1 top-1 rounded bg-chrome px-2 py-0.5 text-xs text-white">After</span>
             <input
               type="range"
               min={0}
@@ -126,28 +125,28 @@ export function StylePanel({ board, region, viewport, assets, onClose, onCommitt
 
       <section
         aria-label="Style this area"
-        className="absolute right-3 top-20 z-10 flex w-60 flex-col gap-3 rounded-lg border border-border bg-surface p-3 text-sm shadow-sm"
+        className={`${panel} absolute inset-x-2 bottom-[4.5rem] z-20 flex max-h-[60dvh] flex-col gap-4 overflow-y-auto p-4 text-sm sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-20 sm:max-h-[calc(100dvh-10rem)] sm:w-[264px]`}
       >
-        <h2 className="font-semibold">Style this area</h2>
-        <div className="grid grid-cols-2 gap-1.5">
+        <h2 className="text-base font-semibold">Style this area</h2>
+        <div className="grid grid-cols-2 gap-1">
           {REGION_STYLES.map((m) => (
             <button
               key={m.id}
               type="button"
               aria-pressed={styleId === m.id}
               disabled={busy}
-              className={`${button} px-2 text-left ${styleId === m.id ? "ring-2 ring-accent" : ""}`}
+              className={`${picked(styleId === m.id)} h-11 px-3 text-left font-medium ${styleId === m.id ? "" : "bg-chrome-2"}`}
               onClick={() => void run(m.id)}
             >
               {m.label}
             </button>
           ))}
         </div>
-        <label className="flex flex-col gap-1 text-muted">
+        <label className="flex flex-col gap-2 text-chrome-muted">
           <span>Strength: {strength}%</span>
-          <input type="range" min={0} max={100} step={5} value={strength} disabled={!styled} onChange={(e) => setStrength(Number(e.target.value))} />
+          <input type="range" className="accent-[#a78bfa]" min={0} max={100} step={5} value={strength} disabled={!styled} onChange={(e) => setStrength(Number(e.target.value))} />
         </label>
-        <p role="status" className={status.kind === "error" ? "text-warn" : "text-muted"} data-testid="style-status">
+        <p role="status" className={status.kind === "error" ? "text-[#fbbf24]" : "text-chrome-muted"} data-testid="style-status">
           {status.kind === "working"
             ? "Styling… the first use of a style takes longer."
             : status.kind === "saving"
@@ -159,10 +158,10 @@ export function StylePanel({ board, region, viewport, assets, onClose, onCommitt
                   : "Pick a style. Only you see the preview."}
         </p>
         <div className="flex gap-2">
-          <button type="button" className={`${button} flex-1`} disabled={!styled || busy} onClick={() => void commit()}>
+          <button type="button" className={`${strong} h-11 flex-1`} disabled={!styled || busy} onClick={() => void commit()}>
             Add to board
           </button>
-          <button type="button" className={button} onClick={onClose}>
+          <button type="button" className={`${quiet} h-11`} onClick={onClose}>
             Cancel
           </button>
         </div>

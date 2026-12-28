@@ -18,10 +18,21 @@ export function fakeSupabase(opts: { signedIn?: boolean; passcode?: string; role
     { id: ROOM, name: "Demo board", owner_id: USER, has_passcode: true },
     { id: "33333333-3333-4333-8333-333333333333", name: "Festus's board", owner_id: "other", has_passcode: false },
   ];
+  const members = [
+    { user_id: "festus", role: "editor" },
+    { user_id: USER, role: "owner" },
+    { user_id: "gone", role: "viewer" },
+  ];
+  const people = [
+    { id: USER, display_name: "Irein" },
+    { id: "festus", display_name: "Festus" },
+  ];
   const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
     if (fn === "create_room") return { data: ROOM, error: null };
+    if (fn === "set_member_role") return { data: null, error: opts.role === "owner" ? null : { message: "forbidden" } };
     if (opts.roomExists === false) return { data: null, error: { message: "room_not_found" } };
-    if (opts.passcode && args.p_passcode !== opts.passcode) return { data: null, error: { message: "invalid_passcode" } };
+    if (opts.passcode && args.p_passcode !== opts.passcode)
+      return { data: null, error: args.p_passcode ? null : { message: "invalid_passcode" } };
     return { data: opts.role ?? "editor", error: null };
   });
   const storage = {
@@ -52,7 +63,11 @@ export function fakeSupabase(opts: { signedIn?: boolean; passcode?: string; role
     storage: { from: () => storage },
     from: (table: string) => ({
       select: () => ({
-        eq: (_c: string, id: string) => ({ maybeSingle: async () => ({ data: rooms.find((r) => r.id === id) ?? null }) }),
+        eq: (_c: string, id: string) => ({
+          maybeSingle: async () => ({ data: rooms.find((r) => r.id === id) ?? null }),
+          order: async () => ({ data: members, error: null }),
+        }),
+        in: async () => ({ data: people, error: null }),
         order: () => ({ limit: async () => ({ data: rooms, error: null }) }),
       }),
       insert: async (row: unknown) => {

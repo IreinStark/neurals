@@ -124,6 +124,8 @@ function bundleOfflineAssets() {
   //    after the page's own <style>, so the compiled sheet goes there too and the cascade order is unchanged.
   html = html.replace(fontLinks[0], '<link href="/studio/fonts.css" rel="stylesheet">').replace(fontLinks[1], "");
   html = html.replace(CDN_TW, "<script>window.tailwind=window.tailwind||{}</script>");
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://neurals-mauve.vercel.app").replace(/\/$/, "");
+  html = html.replaceAll("__SITE_URL__", siteUrl); // share previews need whole addresses; same default as src/lib/site.ts
   html = html.replace("</head>", '<link href="/studio/tailwind.css" rel="stylesheet"></head>');
   writeFileSync(pageFile, html);
   return true;
