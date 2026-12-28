@@ -74,3 +74,44 @@ def update_job_state(job_id: str, **payload: Any) -> Dict[str, Any]:
     current.update(payload)
     set_job_state(job_id, current)
     return current
+
+
+def request_cancel(job_id: str) -> None:
+    """A separate marker, so progress updates from the worker can never overwrite it."""
+    try:
+        cache.set(f"cancel_{job_id}", True, timeout=JOB_TTL_SECONDS)
+    except Exception:
+        pass
+    _job_dir().mkdir(parents=True, exist_ok=True)
+    (_job_dir() / f"{job_id}.cancel").touch()
+
+
+def is_cancelled(job_id: str) -> bool:
+    try:
+        if cache.get(f"cancel_{job_id}"):
+            return True
+    except Exception:
+        pass
+    return (_job_dir() / f"{job_id}.cancel").exists()
+
+
+def parse_trim(data):
+    """`start`/`end` in seconds from a form. Returns (start, end, error message or None)."""
+    try:
+        start = float(data.get("start") or 0)
+        end = float(data["end"]) if data.get("end") not in (None, "") else None
+    except (TypeError, ValueError):
+        return 0.0, None, "start and end must be numbers of seconds."
+    if start < 0 or start > 24 * 3600 or (end is not None and end <= start + 0.05):
+        return 0.0, None, "Choose an end time after the start time."
+    return start, end, None
+
+
+VIDEO_EXTENSIONS = {"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov", "video/x-matroska": ".mkv",
+                    "video/ogg": ".ogv", "video/x-msvideo": ".avi", "video/3gpp": ".3gp", "video/mpeg": ".mpg"}
+
+
+def video_extension(upload) -> str:
+    """Temp files are under /media, so their extension comes from the checked type, never the filename."""
+    ctype = (getattr(upload, "content_type", "") or "").split(";")[0].strip().lower()
+    return VIDEO_EXTENSIONS.get(ctype, ".mp4")

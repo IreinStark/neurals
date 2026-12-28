@@ -17,7 +17,7 @@ from rest_framework.response import Response
 
 from .apps import StyleTransferConfig
 from .fast_style.api import stlye_transfer
-from .job_state import get_job_state, set_job_state
+from .job_state import get_job_state, parse_trim, request_cancel, set_job_state, video_extension
 from .reco.model_utils import preferred_reconet_model_path, resolve_existing_reconet_model
 from .reco.style_catalog import available_styles, resolve_style_model
 from .reco.reco_infer import stylize_video
@@ -33,17 +33,12 @@ def _webcam_task_mode() -> str:
     return "thread" if settings.DEBUG else "celery"
 
 
-def _dispatch_webcam_job(job_id: str, temp_path: str, selected_style: str, user_id=None, source="webcam", temporal=True) -> str:
+def _dispatch_webcam_job(job_id: str, temp_path: str, selected_style: str, **kwargs) -> str:
     if _webcam_task_mode() == "celery":
-        process_webcam_video.delay(job_id, temp_path, selected_style, user_id=user_id, source=source, temporal=temporal)
+        process_webcam_video.delay(job_id, temp_path, selected_style, **kwargs)
         return "celery"
 
-    Thread(
-        target=process_webcam_video.run,
-        args=(job_id, temp_path, selected_style),
-        kwargs={"user_id": user_id, "source": source, "temporal": temporal},
-        daemon=True,
-    ).start()
+    Thread(target=process_webcam_video.run, args=(job_id, temp_path, selected_style), kwargs=kwargs, daemon=True).start()
     return "thread"
 
 
@@ -178,29 +173,30 @@ def webcam_video_view(request):
     except FileNotFoundError as exc:
         return Response({"error": str(exc)}, status=500)
 
+    start, end, trim_error = parse_trim(request.data)
+    if trim_error:
+        return Response({"error": trim_error}, status=400)
+    try:
+        intensity = min(1.0, max(0.0, float(request.data.get("intensity") or 1)))
+    except (TypeError, ValueError):
+        return Response({"error": "intensity must be a number between 0 and 1."}, status=400)
+
     user_id = request.user.id if request.user and request.user.is_authenticated else None
 
     job_id = str(uuid.uuid4())
-    suffix = Path(video_file.name or "webcam.mp4").suffix or ".mp4"
-    temp_path = default_storage.save(f"temp/{job_id}{suffix}", video_file)
+    temp_path = default_storage.save(f"temp/{job_id}{video_extension(video_file)}", video_file)
 
     set_job_state(
         job_id,
         {"status": "queued", "progress": 0, "video_url": None, "error": None, "style": selected_style},
     )
 
-    temporal = _flag(request.data.get("temporal"))
+    kwargs = {"user_id": user_id, "source": source, "temporal": _flag(request.data.get("temporal")),
+              "start": start, "end": end, "intensity": intensity}
     try:
-        execution_mode = _dispatch_webcam_job(
-            job_id, temp_path, selected_style, user_id=user_id, source=source, temporal=temporal
-        )
+        execution_mode = _dispatch_webcam_job(job_id, temp_path, selected_style, **kwargs)
     except Exception:
-        Thread(
-            target=process_webcam_video.run,
-            args=(job_id, temp_path, selected_style),
-            kwargs={"user_id": user_id, "source": source, "temporal": temporal},
-            daemon=True,
-        ).start()
+        Thread(target=process_webcam_video.run, args=(job_id, temp_path, selected_style), kwargs=kwargs, daemon=True).start()
         execution_mode = "thread"
 
     return Response(
@@ -243,3 +239,16 @@ def my_videos_view(request):
         "job_id", "style", "video_url", "source", "created_at"
     )[:20]
     return Response({"videos": list(qs)})
+
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def video_cancel_view(request, job_id):
+    """Stop a render the page no longer needs (the job id is an unguessable uuid)."""
+    job = get_job_state(job_id)
+    if not job:
+        return Response({"error": "Job not found"}, status=404)
+    if job.get("status") in ("queued", "processing"):
+        request_cancel(job_id)
+    return Response({"status": "cancelling"})

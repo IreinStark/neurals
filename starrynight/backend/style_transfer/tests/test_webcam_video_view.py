@@ -74,3 +74,21 @@ class WebcamVideoViewDispatchTests(SimpleTestCase):
         set_job_state_mock.assert_called_once()
         resolve_style_model_mock.assert_called_once()
         save_mock.assert_called_once()
+
+
+class TrimValidationTests(SimpleTestCase):
+    def test_parse_trim(self):
+        from style_transfer.job_state import parse_trim
+
+        self.assertEqual(parse_trim({"start": "1.5", "end": "4"}), (1.5, 4.0, None))
+        self.assertEqual(parse_trim({}), (0.0, None, None))
+        for bad in ({"start": "5", "end": "2"}, {"start": "x"}, {"start": "-1"}):
+            self.assertIsNotNone(parse_trim(bad)[2])
+
+    def test_temp_extension_ignores_the_filename(self):
+        from types import SimpleNamespace
+
+        from style_transfer.job_state import video_extension
+
+        self.assertEqual(video_extension(SimpleNamespace(content_type="video/webm", name="x.html")), ".webm")
+        self.assertEqual(video_extension(SimpleNamespace(content_type="video/evil", name="x.html")), ".mp4")

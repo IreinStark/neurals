@@ -108,3 +108,78 @@ class FastPipelineTemporalTests(SimpleTestCase):
                         src, os.path.join(d, f"out_{flag}.mp4"), "m.pth", lambda *a: None, temporal=flag
                     )
             self.assertLess(self._frame_change(outs[True]), 0.6 * self._frame_change(outs[False]))
+
+
+class TrimAndShapeTests(SimpleTestCase):
+    """Only the chosen part of the clip is painted, and portrait videos keep their shape."""
+
+    def _clip(self, d, n=40, size=(48, 96)):  # (width, height): portrait
+        src = os.path.join(d, "in.avi")
+        w = cv2.VideoWriter(src, cv2.VideoWriter_fourcc(*"MJPG"), 8, size)
+        for i in range(n):
+            w.write(np.full((size[1], size[0], 3), i * 6, np.uint8))
+        w.release()
+        return src
+
+    def _run(self, src, out, **kw):
+        from style_transfer import tasks
+
+        seen = []
+        with patch.object(tasks.StyleTransferConfig, "get_loaded_model", return_value=object()), patch.object(
+            tasks, "stlye_transfer", side_effect=lambda model, content: (seen.append(int(content.mean())), content)[1]
+        ):
+            path = tasks._process_webcam_video_fast(src, out, "m.pth", lambda *a: None, temporal=False, **kw)
+        return path, seen
+
+    def test_trim_paints_only_the_chosen_seconds(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, seen = self._run(self._clip(d), os.path.join(d, "o.mp4"), start=2.0, end=3.0)
+        self.assertEqual(len(seen), 8)  # 1 second at 8 fps
+        self.assertAlmostEqual(seen[0], 16 * 6, delta=3)  # starts at frame 16 = 2 s
+
+    def test_portrait_video_is_not_squashed(self):
+        from style_transfer.tasks import output_frame_size
+
+        self.assertEqual(output_frame_size(1080, 1920), (360, 640))
+        self.assertEqual(output_frame_size(1920, 1080), (640, 360))
+        with tempfile.TemporaryDirectory() as d:
+            path, _ = self._run(self._clip(d, n=4), os.path.join(d, "o.mp4"))
+            cap = cv2.VideoCapture(path)
+            ok, frame = cap.read()
+            cap.release()
+        self.assertTrue(ok)
+        self.assertEqual(frame.shape[:2], (96, 48))
+
+    def test_cancel_stops_the_render(self):
+        from style_transfer import tasks
+
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(tasks.JobCancelled):
+            self._run(self._clip(d), os.path.join(d, "o.mp4"), should_stop=lambda: True)
+
+    def test_intensity_blends_with_the_original(self):
+        from style_transfer import tasks
+
+        frame = np.full((8, 8, 3), 100, np.uint8)
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "in.avi")
+            w = cv2.VideoWriter(src, cv2.VideoWriter_fourcc(*"MJPG"), 8, (8, 8))
+            w.write(frame)
+            w.release()
+            seen = []
+
+            def stylize(frame_in):
+                return np.zeros_like(frame_in)
+
+            def writer_spy(path, fps, size):
+                class W:
+                    def write(self, f):
+                        seen.append(int(f.mean()))
+
+                    def release(self):
+                        pass
+
+                return W(), path
+
+            with patch.object(tasks, "open_browser_playable_writer", side_effect=writer_spy):
+                tasks._stylize_frames(src, os.path.join(d, "o.mp4"), stylize, lambda *a: None, temporal=False, intensity=0.25)
+        self.assertAlmostEqual(seen[0], 75, delta=3)
