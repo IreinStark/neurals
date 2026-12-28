@@ -49,6 +49,7 @@ async function mockDjango(page: Page) {
     expect(body).toMatchObject({ uid: "MQ", token: "tok-123" });
     await r.fulfill({ json: { message: "Password updated." } });
   });
+  await page.route("**/style_transfer/webcam-styles/", (r) => r.fulfill({ json: { styles: [] } }));
   await page.route("**/style_transfer/webcam-video/", async (r) => {
     expect(r.request().postData()).toContain('name="style"');
     await r.fulfill({ json: { job_id: "job-1", status: "queued", execution_mode: "thread" } });
@@ -151,6 +152,34 @@ test.describe("Neural Style Studio", () => {
     await page.setInputFiles("#vuStyleFile", await picture(page, ["#1abc9c", "#8e44ad"]));
     await expect(page.locator("#vuStatus")).toHaveText("Complete", { timeout: 30_000 });
     await expect(page.locator("#vuResultStyle")).toHaveText("Custom (AdaIN)");
+  });
+
+  test("without painting models on the server, the video is painted in the browser and never uploaded", async ({ page }) => {
+    test.setTimeout(240_000);
+    let uploads = 0;
+    // what the free hosted backend (ENABLE_ML=false) answers
+    await page.route("**/style_transfer/**", (r) => {
+      if (r.request().method() === "POST") uploads++;
+      return r.fulfill({ status: 404, contentType: "text/html", body: "<h1>Not Found</h1>" });
+    });
+    await page.goto("/#/video-upload");
+    await page.setInputFiles("#vuFile", join(FIX, "clip.mp4"));
+    await expect(page.locator("#vuStatus")).toHaveText("Complete", { timeout: 200_000 });
+    await expect(page.locator("#vuWhere")).toHaveText("In your browser");
+    const video = page.locator("#vuResultArea video");
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(2);
+    expect(await video.evaluate((v: HTMLVideoElement) => v.duration)).toBeCloseTo(2, 0); // same length as the clip
+    // the picture really changed, and it isn't blank
+    const spread = await video.evaluate((v: HTMLVideoElement) => {
+      const c = document.createElement("canvas");
+      [c.width, c.height] = [v.videoWidth, v.videoHeight];
+      const x = c.getContext("2d")!;
+      x.drawImage(v, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height).data;
+      return new Set(Array.from({ length: 400 }, (_, i) => d[i * 4 * Math.floor(d.length / 1600)]! >> 4)).size;
+    });
+    expect(spread).toBeGreaterThan(4);
+    expect(uploads).toBe(0);
   });
 
   test("video trim sends only the chosen seconds and the painted clip comes back from Sessions", async ({ page }) => {

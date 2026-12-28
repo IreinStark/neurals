@@ -8,6 +8,10 @@ The image style models run in the browser, so the hosted backend can be the smal
 (`ENABLE_ML=false`, no PyTorch): accounts, Google sign-in, gallery and sharing. Server-side video
 jobs and live streaming stay on your own machine (`run-windows.ps1`).
 
+**Video on the small server.** With `ENABLE_ML=false` the Video Upload page paints clips in the visitor's browser instead
+(`web/src/studio/browserVideo.ts`), up to 60 seconds. It has no optical flow: only areas that stand still are smoothed, so the
+61% flicker result belongs to the server version. Live Stream still needs a server with the painting models.
+
 ## 1. A database (free)
 
 Hosts wipe their disk on every restart, so accounts must live in Postgres. For example Supabase

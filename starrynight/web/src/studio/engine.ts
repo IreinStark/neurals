@@ -10,6 +10,7 @@
  */
 import type { StyleId } from "@/contracts/styles";
 import type { ExecutionProvider } from "@/contracts/worker";
+import { paintVideo } from "./browserVideo";
 import { StyleClient, StyleError, type StyleResult } from "@/ml/styleClient";
 
 declare const __GOOGLE_CLIENT_ID__: string | undefined; // set by scripts/build-studio.mjs
@@ -155,6 +156,39 @@ function stylizeCustom(contentSrc: string, styleSrc: string, alpha = 1, maxSide 
     while (customCache.size > 24) customCache.delete(customCache.keys().next().value as string);
   }
   return p;
+}
+
+/** Paint a clip on this device. `custom` is a style picture; otherwise `key` is a preset. */
+async function stylizeVideo(
+  file: Blob,
+  key: string,
+  custom: string | null,
+  opts: VideoOptions,
+  onProgress: (percent: number) => void,
+  isCancelled: () => boolean,
+): Promise<Blob> {
+  const c = getClient();
+  const styleId = custom ? "adain" : styleFor(key);
+  if (!styleId) throw new StyleError("internal", `Unknown style ${key}`);
+  const ep = await c.init(styleId);
+  // a graphics card paints full frames quickly; without one, smaller frames keep the wait bearable
+  const maxSide = ep === "wasm" ? 320 : 512;
+  let extra: { styleKey?: string; alpha?: number } = {};
+  if (custom) {
+    const img = await loadImage(custom);
+    const styleKey = `style-${hashString(custom)}`;
+    await c.setStyleImage(styleKey, img, img.naturalWidth, img.naturalHeight);
+    extra = { styleKey, alpha: opts.intensity ?? 1 };
+  }
+  return paintVideo(file, {
+    start: opts.start,
+    end: opts.end,
+    duration: opts.duration,
+    intensity: custom ? 1 : opts.intensity,
+    paint: (video, scratch) => c.stylizeSource(styleId, video, video.videoWidth, video.videoHeight, maxSide, scratch, extra),
+    onProgress,
+    isCancelled,
+  });
 }
 
 /** Warm a style's model so the first click feels instant. */
@@ -427,6 +461,8 @@ function appendVideoOptions(form: FormData, o: VideoOptions) {
   if (o.duration && isFinite(o.duration)) form.append("duration", o.duration.toFixed(2));
 }
 
+let videoServer: Promise<boolean> | null = null;
+
 const api = {
   async login(email: string, password: string) {
     const tokens = await call<{ access: string; refresh: string }>("/accounts/login/", {
@@ -513,6 +549,17 @@ const api = {
       method: "POST",
       body: form,
     });
+  },
+  /** Asked before uploading, because a clip can take minutes to send to a server that can't paint it. */
+  videoOnServer(): Promise<boolean> {
+    videoServer ??= fetch("/style_transfer/webcam-styles/", { signal: AbortSignal.timeout(5000), headers: { Accept: "application/json" } })
+      .then((r) => r.ok && (r.headers.get("content-type") ?? "").includes("json"))
+      .catch(() => false)
+      .then((yes) => {
+        if (!yes) videoServer = null; // it may be starting up: ask again next time
+        return yes;
+      });
+    return videoServer;
   },
   /** Tell the server to stop a render the page has replaced (best effort). */
   cancelJob(jobId: string) {
@@ -1136,7 +1183,7 @@ async function connectLive(source: MediaStream, opts: { key: string; alpha: numb
 export type LiveSession = Awaited<ReturnType<typeof connectLive>>;
 const rtc = { connect: connectLive };
 
-const NS = { styleFor, stylizeImage, stylizeCustom, preload, live, rtc, api, auth, gallery,
+const NS = { styleFor, stylizeImage, stylizeCustom, stylizeVideo, preload, live, rtc, api, auth, gallery,
   sessions, ApiFailure, StyleError };
 declare global {
   interface Window {
