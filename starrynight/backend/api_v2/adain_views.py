@@ -19,7 +19,7 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from style_transfer.job_state import set_job_state
+from style_transfer.job_state import parse_trim, set_job_state, video_extension
 from style_transfer.tasks import process_adain_video
 
 from .errors import error_response
@@ -117,17 +117,19 @@ def adain_video(request):
     alpha = _parse_alpha(request.POST.get("alpha"))
     if alpha is None:
         return error_response(400, "invalid_alpha", "alpha must be a number between 0 and 1.")
+    start, end, trim_error = parse_trim(request.POST)
+    if trim_error:
+        return error_response(400, "invalid_trim", trim_error)
 
     job_id = str(uuid.uuid4())
-    vid_ext = os.path.splitext(video_up.name or "")[1] or ".mp4"
-    img_ext = os.path.splitext(style_up.name or "")[1] or ".png"
-    video_path = default_storage.save(f"temp/{job_id}{vid_ext}", video_up)
-    style_path = default_storage.save(f"temp/{job_id}-style{img_ext}", style_up)
+    # temp files sit under /media: extensions come from the checked types, never the client's filenames
+    video_path = default_storage.save(f"temp/{job_id}{video_extension(video_up)}", video_up)
+    style_path = default_storage.save(f"temp/{job_id}-style.img", style_up)
     set_job_state(job_id, {"status": "queued", "progress": 0, "video_url": None, "error": None, "style": "custom"})
 
     args = (job_id, video_path, style_path)
     temporal = str(request.POST.get("temporal", "1")).strip().lower() not in ("0", "false", "no", "off")
-    kwargs = {"alpha": alpha, "source": request.POST.get("source", "upload"), "temporal": temporal}
+    kwargs = {"alpha": alpha, "source": request.POST.get("source", "upload"), "temporal": temporal, "start": start, "end": end}
     mode = _task_mode()
     if mode == "celery":
         try:

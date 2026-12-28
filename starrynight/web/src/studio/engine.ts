@@ -394,11 +394,23 @@ async function call<T>(path: string, init: RequestInit = {}, retried = false): P
 }
 
 export interface VideoJobStatus {
-  status: "queued" | "processing" | "completed" | "failed";
+  status: "queued" | "processing" | "completed" | "failed" | "cancelled";
   progress: number;
   video_url: string | null;
   error: string | null;
   style?: string;
+}
+
+/** Part of the clip to paint (seconds) and, for preset styles, how strongly. */
+export interface VideoOptions {
+  start?: number;
+  end?: number;
+  intensity?: number;
+}
+function appendVideoOptions(form: FormData, o: VideoOptions) {
+  if (o.start && o.start > 0) form.append("start", o.start.toFixed(2));
+  if (o.end && o.end > 0) form.append("end", o.end.toFixed(2));
+  if (o.intensity !== undefined) form.append("intensity", String(Math.max(0, Math.min(1, o.intensity))));
 }
 
 const api = {
@@ -449,13 +461,14 @@ const api = {
       body: JSON.stringify({ uid, token, password }),
     });
   },
-  submitVideo(file: Blob, key: string, source = "upload") {
+  submitVideo(file: Blob, key: string, source = "upload", opts: VideoOptions = {}) {
     const styleId = styleFor(key);
     if (!styleId) return Promise.reject(new ApiFailure(`Unknown style ${key}`, 400));
     const form = new FormData();
     form.append("video", file, (file as File).name || "upload.mp4");
     form.append("style", styleId);
     form.append("source", source);
+    appendVideoOptions(form, opts);
     return call<{ job_id: string; status: string; execution_mode: string }>("/style_transfer/webcam-video/", {
       method: "POST",
       body: form,
@@ -474,17 +487,22 @@ const api = {
     });
   },
   /** Server-side AdaIN video job with an uploaded style image. Progress via jobStatus(). */
-  async submitAdainVideo(file: Blob, styleSrc: string | Blob, alpha = 1, source = "upload") {
+  async submitAdainVideo(file: Blob, styleSrc: string | Blob, alpha = 1, source = "upload", opts: VideoOptions = {}) {
     const style = typeof styleSrc === "string" ? await dataUrlToBlob(styleSrc) : styleSrc;
     const form = new FormData();
     form.append("video", file, (file as File).name || "upload.mp4");
     form.append("style", style, "style.jpg");
     form.append("alpha", String(Math.max(0, Math.min(1, alpha))));
     form.append("source", source);
+    appendVideoOptions(form, { start: opts.start, end: opts.end });
     return call<{ job_id: string; status: string; execution_mode: string }>("/api/v2/adain/video/", {
       method: "POST",
       body: form,
     });
+  },
+  /** Tell the server to stop a render the page has replaced (best effort). */
+  cancelJob(jobId: string) {
+    return call(`/style_transfer/video-cancel/${encodeURIComponent(jobId)}/`, { method: "POST" }).catch(() => undefined);
   },
   jobStatus(jobId: string) {
     return call<VideoJobStatus>(`/style_transfer/video-status/${encodeURIComponent(jobId)}/`);
@@ -498,6 +516,7 @@ const api = {
       onProgress(pct, s.status);
       if (s.status === "completed" && s.video_url) return s.video_url;
       if (s.status === "failed") throw new ApiFailure(s.error || "Video processing failed.", 500);
+      if (s.status === "cancelled") throw new ApiFailure("cancelled", 0);
       await new Promise((r) => setTimeout(r, 1200));
     }
   },
@@ -793,8 +812,17 @@ export interface SessionEntry extends Recipe {
   thumb: string;
   at: number;
   owner?: string;
+  /** "video" entries keep the clip itself, the trim and (once rendered) the result. */
+  kind?: "image" | "video";
+  file?: Blob;
+  fileName?: string;
+  start?: number;
+  end?: number;
+  result?: Blob;
 }
 const SESSION_LIMIT = 20;
+const VIDEO_SESSION_LIMIT = 6; // clips are big: keep fewer of them
+const kindOf = (e: { kind?: string }) => (e.kind === "video" ? "video" : "image");
 
 function historyDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -838,9 +866,9 @@ async function historyAll(): Promise<Stored[]> {
 }
 
 const sessions = {
-  async list(): Promise<SessionEntry[]> {
+  async list(kind: "image" | "video" = "image"): Promise<SessionEntry[]> {
     const who = historyOwner();
-    return (await historyAll()).filter((e) => e.owner === who);
+    return (await historyAll()).filter((e) => e.owner === who && kindOf(e) === kind);
   },
   /** Add or update (same id = same photo + style). */
   async add(entry: SessionEntry) {
@@ -848,8 +876,10 @@ const sessions = {
     try {
       await htx("items", "readwrite", (s) => s.put({ ...entry, owner: who, key: `${who}|${entry.id}` }));
       const all = await historyAll();
+      const mine = all.filter((e) => e.owner === who);
       const stale = [
-        ...all.filter((e) => e.owner === who).slice(SESSION_LIMIT),
+        ...mine.filter((e) => kindOf(e) === "image").slice(SESSION_LIMIT),
+        ...mine.filter((e) => kindOf(e) === "video").slice(VIDEO_SESSION_LIMIT),
         ...all.filter((e) => e.owner.startsWith("guest:") && Date.now() - e.at > 86_400_000),
       ];
       for (const e of stale) await htx("items", "readwrite", (s) => s.delete(e.key));

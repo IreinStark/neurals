@@ -11,18 +11,18 @@ import { expect, test, type Page } from "@playwright/test";
 const FIX = join(__dirname, "fixtures");
 
 /** The app ships no pictures, so tests draw their own. */
-async function picture(page: Page, colors: string[]) {
-  const url = await page.evaluate((cs) => {
+async function picture(page: Page, colors: string[], width = 320, height = 240) {
+  const url = await page.evaluate(([cs, w, h]) => {
     const c = document.createElement("canvas");
-    c.width = 320;
-    c.height = 240;
+    c.width = w;
+    c.height = h;
     const x = c.getContext("2d")!;
     for (let i = 0; i < 60; i++) {
       x.fillStyle = cs[i % cs.length]!;
       x.fillRect((i * 47) % 300, (i * 31) % 220, 60, 40);
     }
     return c.toDataURL("image/png");
-  }, colors);
+  }, [colors, width, height] as const);
   return { name: "picture.png", mimeType: "image/png", buffer: Buffer.from(url.split(",")[1]!, "base64") };
 }
 
@@ -68,6 +68,7 @@ async function mockDjango(page: Page) {
           : { status: "completed", progress: 100, video_url: "/media/output/video-job-1.webm", error: null },
     });
   });
+  await page.route("**/style_transfer/video-cancel/**", (r) => r.fulfill({ json: { status: "cancelling" } }));
   await page.route("**/media/output/video-job-1.webm", (r) =>
     r.fulfill({ contentType: "video/webm", body: readFileSync(join(FIX, "styled.webm")) }),
   );
@@ -122,8 +123,7 @@ test.describe("Neural Style Studio", () => {
   test("video upload submits a backend job, tracks progress and plays the result", async ({ page }) => {
     await page.goto("/#/video-upload");
     await page.setInputFiles("#vuFile", join(FIX, "clip.mp4"));
-    await page.locator("#scards .sc[data-k=cyber]").click();
-    await page.locator("#vuGo").click();
+    await page.locator("#scards .sc[data-k=cyber]").click(); // painting starts by itself; this restarts it
     await expect(page.locator("#vuStatus")).toHaveText("Complete", { timeout: 30_000 });
     await expect
       .poll(() => page.evaluate(() => document.querySelector<HTMLVideoElement>("#vuResultArea video")?.readyState ?? 0))
@@ -144,9 +144,48 @@ test.describe("Neural Style Studio", () => {
     await page.setInputFiles("#vuFile", join(FIX, "clip.mp4"));
     await page.locator("#vuTabCustom").click();
     await page.setInputFiles("#vuStyleFile", await picture(page, ["#1abc9c", "#8e44ad"]));
-    await page.locator("#vuGo").click();
     await expect(page.locator("#vuStatus")).toHaveText("Complete", { timeout: 30_000 });
     await expect(page.locator("#vuResultStyle")).toHaveText("Custom (AdaIN)");
+  });
+
+  test("video trim sends only the chosen seconds and the painted clip comes back from Sessions", async ({ page }) => {
+    const bodies: string[] = [];
+    await page.route("**/style_transfer/webcam-video/", async (r) => {
+      bodies.push(r.request().postData() ?? "");
+      await r.fulfill({ json: { job_id: "job-1", status: "queued", execution_mode: "thread" } });
+    });
+    await page.goto("/#/video-upload");
+    await page.setInputFiles("#vuFile", join(FIX, "clip.mp4"));
+    await expect(page.locator("#trLbl")).toContainText("whole video", { timeout: 15_000 });
+    await expect.poll(() => bodies.length).toBeGreaterThanOrEqual(1); // started without a button
+    expect(bodies[0]).not.toContain('name="start"');
+    await page.evaluate(() => {
+      const s = document.querySelector<HTMLInputElement>("#trS")!;
+      s.value = "250";
+      s.dispatchEvent(new Event("input"));
+      s.dispatchEvent(new Event("change"));
+    });
+    await expect.poll(() => bodies.length).toBeGreaterThanOrEqual(2);
+    expect(bodies.at(-1)).toContain('name="start"');
+    await expect(page.locator("#vuStatus")).toHaveText("Complete", { timeout: 30_000 });
+    await page.locator("#vuClear").click();
+    await page.locator("#vuSessBtn").click();
+    await page.locator(".sess").first().click(); // the whole card continues the session
+    await expect(page.locator("#vuResultArea video")).toHaveCount(1, { timeout: 15_000 });
+    await expect(page.locator("#trLbl")).not.toContainText("whole video");
+  });
+
+  test("painting starts without a button and a tall photo is not cropped", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/#/image");
+    await expect(page.locator("#go")).toHaveCount(0);
+    await page.setInputFiles("#fi", await picture(page, ["#c0392b", "#2980b9"], 300, 900)); // tall photo
+    await expect(page.locator("#tg")).toHaveText(/ms ·/, { timeout: 90_000 });
+    // (frame sizes come from Tailwind classes, which this offline suite doesn't load; the shape is set in JS)
+    const [b, fit] = await Promise.all([".cmp-wrap", "#fit"].map((q) => page.locator(q).boundingBox()));
+    expect(fit!.height).toBeLessThanOrEqual(b!.height + 1);
+    expect(fit!.width).toBeLessThanOrEqual(b!.width + 1);
+    expect(fit!.width / fit!.height).toBeCloseTo(300 / 900, 1);
   });
 
   test("forgot + reset password use the Django reset flow", async ({ page }) => {
