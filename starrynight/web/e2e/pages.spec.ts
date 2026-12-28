@@ -20,3 +20,24 @@ test("boards page opens a new board", async ({ page }) => {
   await expect(page).toHaveURL(/\/board\/[0-9a-f-]{36}$/);
   await expect(page.getByTestId("connection-status")).toContainText("Live", { timeout: 15_000 });
 });
+
+for (const [typed, lands] of [
+  ["/gallery", /\/#\/gallery$/],
+  ["/webcam", /\/#\/webcam$/],
+  ["/video", /\/#\/video-upload$/],
+  ["/board", /\/boards$/],
+] as const) {
+  test(`${typed} leads to the right screen`, async ({ page }) => {
+    await page.goto(typed);
+    await expect(page).toHaveURL(lands);
+    await expect(page.locator("main h1")).toBeVisible();
+  });
+}
+
+test("an unknown address says so and offers a way back", async ({ page }) => {
+  const res = await page.goto("/nope");
+  expect(res!.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  await page.getByRole("link", { name: "Studio" }).click();
+  await expect(page.locator("#cta")).toBeVisible();
+});

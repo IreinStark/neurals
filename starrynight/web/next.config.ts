@@ -31,6 +31,18 @@ const nextConfig: NextConfig = {
       { source: "/s/:token", destination: `${djangoUrl}/s/:token/` },
     ];
   },
+  // The studio's screens live behind "#". People type or share the short form, so send them there.
+  async redirects() {
+    return [
+      ...["image", "webcam", "video-upload", "gallery", "forgot"].map((screen) => ({
+        source: `/${screen}`,
+        destination: `/#/${screen}`,
+        permanent: false,
+      })),
+      { source: "/video", destination: "/#/video-upload", permanent: false },
+      { source: "/board", destination: "/boards", permanent: false },
+    ];
+  },
   async headers() {
     // Google Sign-In needs to talk to its popup and load its button in an iframe, so the studio page
     // can't be fully cross-origin isolated (that would only enable multi-threaded WASM).
