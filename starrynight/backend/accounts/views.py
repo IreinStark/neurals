@@ -1,3 +1,11 @@
+import json
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+from django.conf import settings
+from django.db.models import Q
+
 from .serializers import (
     RegisterSerializer,
     ChangePasswordSerializer,
@@ -26,6 +34,61 @@ class LoginView(TokenObtainPairView):
     queryset = User.objects.all()
     permission_classes = (AllowAny,)
     serializer_class = CustomJWTSerializer
+
+
+def verify_google_credential(credential):
+    """Claims of a Google ID token, checked by Google itself. None if Google rejects it."""
+    url = "https://oauth2.googleapis.com/tokeninfo?" + urlencode({"id_token": credential})
+    try:
+        with urlopen(url, timeout=10) as res:
+            return json.load(res)
+    except HTTPError:
+        return None
+
+
+@api_view(["GET", "POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def google_login_view(request):
+    client_id = settings.GOOGLE_CLIENT_ID
+    if request.method == "GET":
+        return Response({"client_id": client_id})
+    if not client_id:
+        return Response({"error": "Google sign-in isn't configured on this server."}, status=503)
+
+    credential = request.data.get("credential")
+    if not credential:
+        return Response({"error": "Missing Google credential."}, status=400)
+    try:
+        claims = verify_google_credential(str(credential))
+    except (URLError, OSError, ValueError):
+        return Response({"error": "Couldn't reach Google. Try again."}, status=502)
+
+    if (
+        not claims
+        or claims.get("aud") != client_id
+        or claims.get("iss") not in ("accounts.google.com", "https://accounts.google.com")
+        or str(claims.get("email_verified")).lower() != "true"
+        or not claims.get("email")
+    ):
+        return Response({"error": "Google sign-in was rejected."}, status=401)
+
+    email = claims["email"].strip().lower()
+    user = User.objects.filter(Q(email__iexact=email) | Q(username__iexact=email)).order_by("id").first()
+    if user is None:
+        user = User(
+            username=email[:150],
+            email=email,
+            first_name=claims.get("given_name", "")[:150],
+            last_name=claims.get("family_name", "")[:150],
+        )
+        user.set_unusable_password()
+        user.save()
+    if not user.is_active:
+        return Response({"error": "This account is disabled."}, status=403)
+
+    refresh = RefreshToken.for_user(user)
+    return Response({"access": str(refresh.access_token), "refresh": str(refresh), "email": email})
 
 
 class RegisterView(generics.CreateAPIView):
