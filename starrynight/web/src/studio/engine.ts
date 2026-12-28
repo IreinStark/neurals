@@ -317,7 +317,11 @@ export class ApiFailure extends Error {
   }
 }
 
-const OFFLINE = "The StarryNight backend isn't running — start Django (python manage.py runserver) and try again.";
+const LOCAL = typeof location === "undefined" || ["localhost", "127.0.0.1"].includes(location.hostname);
+// Visitors of the hosted site can't start Django; a free host also needs up to a minute to wake up.
+const OFFLINE = LOCAL
+  ? "The StarryNight backend isn't running — start Django (python manage.py runserver) and try again."
+  : "The server isn't answering. It may be waking up, so try again in a minute.";
 
 function flattenErrors(body: unknown): string | null {
   if (!body || typeof body !== "object") return null;
@@ -388,6 +392,9 @@ async function call<T>(path: string, init: RequestInit = {}, retried = false): P
     if (res.status === 401 && path.includes("/accounts/login/")) throw new ApiFailure("Wrong email or password.", 401);
     if (body === null && res.status === 404 && path.startsWith("/accounts/"))
       throw new ApiFailure("The sign-in server isn't available right now.", res.status);
+    // The small hosted backend (ENABLE_ML=false) has no video models.
+    if (body === null && res.status === 404 && (path.startsWith("/style_transfer/") || path === "/api/v2/adain/video/"))
+      throw new ApiFailure("Video styling isn't available on this site. Image and webcam styles still work.", res.status);
     throw new ApiFailure(flattenErrors(body) ?? `Request failed (${res.status})`, res.status);
   }
   return body as T;

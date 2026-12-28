@@ -165,6 +165,10 @@ describe("video jobs", () => {
     routes["POST /style_transfer/webcam-video/"] = (init) => ({ body: { job_id: "j", style: (init.body as FormData).get("style") } });
     expect(await NS.api.submitVideo(new Blob(["v"]), "cyber")).toMatchObject({ style: "tokyo-ghoul" });
     await expect(NS.api.submitVideo(new Blob(["v"]), "nope")).rejects.toThrow("Unknown style");
+    routes["POST /style_transfer/webcam-video/"] = () => ({ status: 404, body: "<html>" });
+    await expect(NS.api.submitVideo(new Blob(["v"]), "wave")).rejects.toThrow("Video styling isn't available on this site");
+    routes["POST /api/v2/adain/video/"] = () => ({ status: 404, body: "<html>" });
+    await expect(NS.api.submitAdainVideo(new Blob(["v"]), new Blob(["s"]), 1)).rejects.toThrow("Video styling isn't available");
     routes["POST /api/v2/adain/video/"] = (init) => ({ body: { job_id: "j", alpha: (init.body as FormData).get("alpha") } });
     expect(await NS.api.submitAdainVideo(new Blob(["v"]), new Blob(["s"]), 9)).toMatchObject({ alpha: "1" });
 
