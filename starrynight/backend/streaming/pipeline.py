@@ -82,7 +82,7 @@ class FrameStylizer:
     out_width: int = 640
     res: AdaptiveResolution = field(default_factory=AdaptiveResolution)
     _adain_feat: Optional[torch.Tensor] = None
-    _stab: TemporalStabilizer = field(default_factory=lambda: TemporalStabilizer(flow_scale=0.5))  # live: speed first
+    _stab: TemporalStabilizer = field(default_factory=TemporalStabilizer)
     last_infer_ms: float = 0.0
 
     def set_style(self, style: str) -> None:

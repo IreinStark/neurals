@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import { IDENTITY, type Viewport } from "./viewport";
 
-export const TOOLS = ["select", "pan", "pen", "rect", "ellipse", "arrow", "sticky", "region"] as const;
+export const TOOLS = ["select", "pan", "pen", "rect", "ellipse", "arrow", "sticky"] as const;
 export type Tool = (typeof TOOLS)[number];
 
 export const TOOL_SHORTCUTS: Record<string, Tool> = {
@@ -16,7 +16,6 @@ export const TOOL_SHORTCUTS: Record<string, Tool> = {
   o: "ellipse",
   a: "arrow",
   n: "sticky",
-  s: "region",
 };
 
 export const PALETTE = ["#1e1e24", "#e5484d", "#f76b15", "#ffc53d", "#46a758", "#0090ff", "#6e56cf", "#ffffff"] as const;

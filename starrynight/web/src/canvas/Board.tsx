@@ -6,27 +6,18 @@
  * Coordinate spaces: pointer events arrive in screen space and are converted to world
  * space with the viewport transform; everything stored in Yjs is world space.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
 import type Konva from "konva";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Arrow, Ellipse, Group, Layer, Line, Rect, Shape, Stage, Text, Transformer } from "react-konva";
 import type { BoardNode, Role } from "@/contracts/board";
 import { canEdit, computeLocks, lockedForMe, remotePeers } from "@/collab/presence";
-import { addNode, deleteNodes, getNodes, listNodes, readNode, updateNode } from "@/collab/schema";
-import { useBoard, type BoardUser } from "@/collab/useBoard";
-import { embeddedStore, importImage, supabaseStore, type AssetStore } from "./assets";
-import { DragTracker } from "./dragTracker";
-import { downloadFile, exportBoard, type ExportFormat } from "./exporting";
+import { addNode, deleteNodes, getNodes, listNodes, updateNode } from "@/collab/schema";
+import { useBoard } from "@/collab/useBoard";
 import { NodeView } from "./NodeView";
-import { boundsOfNodes, canvasToBlob } from "./raster";
-import { MIN_REGION, type StyleTelemetry } from "./regionStyle";
-import { StylePanel } from "./StylePanel";
 import { simplifyFlatPoints } from "./simplify";
 import { SpatialGrid } from "./spatial";
 import { StickyEditor } from "./StickyEditor";
 import { TOOL_SHORTCUTS, useCanvasStore } from "./store";
-import { Members } from "@/rooms/Members";
-import { createRoomsApi } from "@/rooms/roomsApi";
 import { Toolbar } from "./Toolbar";
 import {
   fitRect,
@@ -47,7 +38,6 @@ type Draft =
   | { kind: "pen"; points: number[] }
   | { kind: "rect" | "ellipse" | "arrow"; start: Point; end: Point }
   | { kind: "marquee"; start: Point; end: Point; additive: boolean }
-  | { kind: "region"; start: Point; end: Point }
   | { kind: "pan"; last: Point }
   | null;
 
@@ -84,22 +74,10 @@ export interface BoardProps {
   roomId: string;
   role: Role;
   debug?: boolean;
-  /** Signed-in rooms (T2.2). Without it the board runs in open mode. */
-  session?: { supabase: SupabaseClient; token: string; user: BoardUser; roomName?: string };
 }
 
-export default function Board({ roomId, role, debug = false, session }: BoardProps) {
-  const board = useBoard(roomId, role, session?.token, session?.user);
-  const supabase = session?.supabase;
-  const userId = session?.user.id;
-  const roomsApi = useMemo(() => (supabase ? createRoomsApi(supabase) : null), [supabase]);
-  const assets = useMemo<AssetStore>(
-    () => (supabase && userId ? supabaseStore(supabase, roomId, userId) : embeddedStore()),
-    [supabase, roomId, userId],
-  );
-  const [region, setRegion] = useState<WorldRect | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
+export default function Board({ roomId, role, debug = false }: BoardProps) {
+  const board = useBoard(roomId, role);
   const editable = canEdit(role);
 
   const tool = useCanvasStore((s) => s.tool);
@@ -203,19 +181,21 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
 
   const pointerScreen = useCallback((): Point | null => stageRef.current?.getPointerPosition() ?? null, []);
 
-  // Live positions while dragging. Always written from the tracker, never read back from the shapes:
-  // a re-render can briefly put an older synced position on a shape that is being dragged.
-  const drags = useMemo(() => new DragTracker(), []);
-  useEffect(() => {
-    const live = getNodes(board.doc);
-    drags.prune((id) => live.has(id));
-  }, [board.doc, board.nodes, drags]);
-  const liveMove = useThrottle(() => {
-    if (!drags.active) return; // trailing call after the drop: the final position is already saved
-    board.doc.transact(() => {
-      for (const [id, p] of drags.entries()) updateNode(board.doc, id, p);
-    }, "local");
-  }, PRESENCE_INTERVAL_MS);
+  const commitPositions = useCallback(
+    (ids: string[]) => {
+      const stage = stageRef.current;
+      if (!stage) return;
+      board.doc.transact(() => {
+        for (const id of ids) {
+          const k = stage.findOne(`#${CSS.escape(id)}`);
+          if (k) updateNode(board.doc, id, { x: k.x(), y: k.y() });
+        }
+      }, "local");
+    },
+    [board.doc],
+  );
+
+  const liveMove = useThrottle((ids: string[]) => commitPositions(ids), PRESENCE_INTERVAL_MS);
 
   const zoomBy = useCallback(
     (factor: number) => setViewport((v) => zoomAt(v, { x: size.width / 2, y: size.height / 2 }, factor)),
@@ -235,107 +215,6 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
     deleteNodes(board.doc, ids);
     setSelection([]);
   }, [board.doc, editable, locks, setSelection]);
-
-  // ------------------------------------------------- pictures, styling, export ---
-  const showError = useCallback((err: unknown) => {
-    const message = err instanceof Error ? err.message : "Something went wrong. Try again.";
-    setNotice(message);
-    setTimeout(() => setNotice((current) => (current === message ? null : current)), 6000);
-  }, []);
-
-  /** Add a picture, centred on `at` (screen position; default: middle of the screen). */
-  const addImage = useCallback(
-    async (file: File, at?: Point) => {
-      if (!editable) return;
-      setNotice("Adding the picture…");
-      try {
-        const { src, assetId, width, height } = await importImage(file, assets, canvasToBlob);
-        const vp = useCanvasStore.getState().viewport;
-        const centre = screenToWorld(vp, at ?? { x: size.width / 2, y: size.height / 2 });
-        // at most 60% of the visible area, so it can be grabbed and moved
-        const fit = Math.min(1, (size.width * 0.6) / vp.scale / width, (size.height * 0.6) / vp.scale / height);
-        const w = width * fit;
-        const h = height * fit;
-        const id = addNode(board.doc, {
-          type: "image",
-          x: centre.x - w / 2,
-          y: centre.y - h / 2,
-          width: w,
-          height: h,
-          rotation: 0,
-          scaleX: 1,
-          scaleY: 1,
-          src,
-          assetId,
-          createdBy: board.identity.id,
-        });
-        setTool("select");
-        setSelection([id]);
-        setNotice(null);
-      } catch (err) {
-        showError(err);
-      }
-    },
-    [assets, board.doc, board.identity.id, editable, setSelection, setTool, showError, size],
-  );
-
-  useEffect(() => {
-    const onPaste = (e: ClipboardEvent) => {
-      if (isTypingTarget(e.target)) return;
-      const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
-      if (!file) return;
-      e.preventDefault();
-      void addImage(file);
-    };
-    window.addEventListener("paste", onPaste);
-    return () => window.removeEventListener("paste", onPaste);
-  }, [addImage]);
-
-  const styleSelection = useCallback(() => {
-    const ids = new Set(useCanvasStore.getState().selection);
-    const bounds = boundsOfNodes(listNodes(board.doc).filter((node) => ids.has(node.id)), 12);
-    if (bounds) setRegion(bounds);
-  }, [board.doc]);
-
-  const recordTelemetry = useCallback(
-    (t: StyleTelemetry) => {
-      if (!supabase || !userId) return;
-      // best effort: styling must keep working when this fails
-      void supabase
-        .from("style_telemetry")
-        .insert({
-          room_id: roomId,
-          user_id: userId,
-          style_id: t.styleId,
-          backend: t.backend,
-          input_w: t.width,
-          input_h: t.height,
-          latency_ms: t.latencyMs,
-        })
-        .then(({ error }) => error && console.warn("Style timing was not recorded:", error.message));
-    },
-    [supabase, userId, roomId],
-  );
-
-  const runExport = useCallback(
-    async (format: ExportFormat) => {
-      setExporting(true);
-      setNotice(format === "mp4" ? "Recording the video… 0%" : "Saving…");
-      try {
-        const file = await exportBoard(format, listNodes(board.doc), roomId, assets, (f) =>
-          setNotice(`Recording the video… ${Math.round(f * 100)}%`),
-        );
-        downloadFile(file);
-        setNotice(null);
-        if (format === "mp4" && file.name.endsWith(".webm")) showError(new Error("Saved as WebM: this browser can't record MP4. Chrome and Safari can."));
-      } catch (err) {
-        showError(err);
-      } finally {
-        setExporting(false);
-      }
-    },
-    [assets, board.doc, roomId, showError],
-  );
 
   // ----------------------------------------------------------------- keyboard ---
   useEffect(() => {
@@ -385,7 +264,6 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
         return;
       }
       if (e.key === "Escape") {
-        setRegion(null);
         setSelection([]);
         setTool("select");
         return;
@@ -410,7 +288,6 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
   const panning = spaceDown || tool === "pan";
 
   const onStagePointerDown = (e: Konva.KonvaEventObject<PointerEvent>) => {
-    if (editingStickyId) setEditingSticky(null); // the text is saved as it is typed
     const screen = pointerScreen();
     const world = pointerWorld();
     if (!screen || !world) return;
@@ -438,10 +315,6 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
       case "ellipse":
       case "arrow":
         setDraft({ kind: tool, start: world, end: world });
-        return;
-      case "region":
-        setRegion(null);
-        setDraft({ kind: "region", start: world, end: world });
         return;
       case "sticky": {
         const id = addNode(board.doc, {
@@ -530,15 +403,6 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
       return;
     }
 
-    if (d.kind === "region") {
-      const r = normalizeRect({ x: d.start.x, y: d.start.y, width: d.end.x - d.start.x, height: d.end.y - d.start.y });
-      if (r.width < MIN_REGION || r.height < MIN_REGION) return;
-      setTool("select");
-      setSelection([]);
-      setRegion(r);
-      return;
-    }
-
     if (d.kind === "rect" || d.kind === "ellipse" || d.kind === "arrow") {
       const minSize = 4 / viewport.scale;
       const dx = d.end.x - d.start.x;
@@ -604,21 +468,20 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
     [editable, locks, setSelection, spaceDown],
   );
 
-  // With several nodes selected, Konva drags them all and fires these events for each one.
   const onNodeDragMove = useCallback(
-    (e: Konva.KonvaEventObject<DragEvent>, id: string) => {
-      drags.record(id, { x: e.target.x(), y: e.target.y() });
-      liveMove();
+    (_e: Konva.KonvaEventObject<DragEvent>, id: string) => {
+      const sel = useCanvasStore.getState().selection;
+      liveMove(sel.includes(id) ? sel : [id]);
     },
-    [drags, liveMove],
+    [liveMove],
   );
 
   const onNodeDragEnd = useCallback(
     (_e: Konva.KonvaEventObject<DragEvent>, id: string) => {
-      const p = drags.finish(id);
-      if (p) updateNode(board.doc, id, p);
+      const sel = useCanvasStore.getState().selection;
+      commitPositions(sel.includes(id) ? sel : [id]);
     },
-    [board.doc, drags],
+    [commitPositions],
   );
 
   const onNodeDblClick = useCallback(
@@ -677,12 +540,9 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
   // ------------------------------------------------------------------ render ---
   const cursor = panning ? (draft?.kind === "pan" ? "grabbing" : "grab") : tool === "select" ? "default" : "crosshair";
   const s = viewport.scale;
-  // A new note reaches `nodes` one frame late. Read it from the document, so typing can start at once.
-  const editingMap = editingStickyId ? getNodes(board.doc).get(editingStickyId) : undefined;
-  const editingNode = editingStickyId ? (nodesById.get(editingStickyId) ?? (editingMap && readNode(editingMap))) : undefined;
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-paper">
+    <div className="fixed inset-0 overflow-hidden bg-background">
       <Toolbar
         board={board}
         editable={editable}
@@ -694,31 +554,8 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
         onDelete={deleteSelection}
         roomId={roomId}
         debug={debug}
-        onAddImage={(file) => void addImage(file)}
-        onStyleSelection={styleSelection}
-        onExport={(format) => void runExport(format)}
-        notice={notice}
-        exporting={exporting}
-        roomName={session?.roomName}
-        members={roomsApi && userId && <Members api={roomsApi} roomId={roomId} userId={userId} isOwner={role === "owner"} />}
       />
-      <div
-        ref={containerRef}
-        className="absolute inset-0"
-        style={{ cursor }}
-        data-testid="board-canvas"
-        onMouseDown={(e) => {
-          // This press just opened a note for typing: without this the browser moves the focus away again.
-          if (useCanvasStore.getState().editingStickyId) e.preventDefault();
-        }}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          const file = e.dataTransfer.files[0];
-          const box = e.currentTarget.getBoundingClientRect();
-          if (file) void addImage(file, { x: e.clientX - box.left, y: e.clientY - box.top });
-        }}
-      >
+      <div ref={containerRef} className="absolute inset-0" style={{ cursor }} data-testid="board-canvas">
         {size.width > 0 && (
           <Stage
             ref={stageRef}
@@ -756,10 +593,9 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
               {visibleNodes.map((n: BoardNode) => (
                 <NodeView
                   key={n.id}
-                  node={drags.apply(n)}
+                  node={n}
                   draggable={editable && tool === "select" && !spaceDown && !locks.has(n.id)}
                   lock={locks.get(n.id)}
-                  assets={assets}
                   hideText={editingStickyId === n.id}
                   onPointerDown={onNodePointerDown}
                   onDragMove={onNodeDragMove}
@@ -773,8 +609,8 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
                 flipEnabled={false}
                 ignoreStroke
                 anchorSize={8}
-                borderStroke="#6554dc"
-                anchorStroke="#6554dc"
+                borderStroke="#2f4cdd"
+                anchorStroke="#2f4cdd"
                 onTransformEnd={onTransformEnd}
                 boundBoxFunc={(oldBox, newBox) => (newBox.width < 8 || newBox.height < 8 ? oldBox : newBox)}
               />
@@ -816,7 +652,7 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
                   pointerWidth={strokeWidth * 3 + 6}
                 />
               )}
-              {(draft?.kind === "marquee" || draft?.kind === "region") && (
+              {draft?.kind === "marquee" && (
                 <Rect
                   {...normalizeRect({
                     x: draft.start.x,
@@ -824,8 +660,8 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
                     width: draft.end.x - draft.start.x,
                     height: draft.end.y - draft.start.y,
                   })}
-                  fill="rgba(101,84,220,0.1)"
-                  stroke="#6554dc"
+                  fill="rgba(47,76,221,0.08)"
+                  stroke="#2f4cdd"
                   strokeWidth={1}
                   strokeScaleEnabled={false}
                 />
@@ -871,24 +707,13 @@ export default function Board({ roomId, role, debug = false, session }: BoardPro
         )}
       </div>
 
-      {region && editable && (
-        <StylePanel
-          key={`${region.x},${region.y},${region.width},${region.height}`}
-          board={board}
-          region={region}
+      {editingStickyId && nodesById.get(editingStickyId)?.type === "sticky" && (
+        <StickyEditor
+          doc={board.doc}
+          node={nodesById.get(editingStickyId) as Extract<BoardNode, { type: "sticky" }>}
           viewport={viewport}
-          assets={assets}
-          onClose={() => setRegion(null)}
-          onCommitted={(id) => {
-            setRegion(null);
-            setSelection([id]);
-          }}
-          onTelemetry={recordTelemetry}
+          onClose={() => setEditingSticky(null)}
         />
-      )}
-
-      {editingNode?.type === "sticky" && (
-        <StickyEditor key={editingNode.id} doc={board.doc} node={editingNode} viewport={viewport} onClose={() => setEditingSticky(null)} />
       )}
     </div>
   );

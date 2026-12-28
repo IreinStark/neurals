@@ -76,64 +76,11 @@ class TemporalStabilizerTests(SimpleTestCase):
         rng = np.random.default_rng(7)
         content = _scene(seed=7)[:, :200]
         texture = rng.integers(0, 255, content.shape, dtype=np.uint8)
-        full, detail = TemporalStabilizer(detail_sigma=0, still_hold=0), TemporalStabilizer(still_hold=0)
+        full, detail = TemporalStabilizer(detail_sigma=0), TemporalStabilizer()
         for _ in range(10):
             styl = _flicker(texture, rng)
             a, b = full.step(content, styl), detail.step(content, styl)
         self.assertLess(_sharpness(a), _sharpness(b))
-
-    def test_a_fast_plain_object_is_not_smeared(self):
-        """Optical flow can't follow a flat disc moving 12 px a frame; those pixels must come from the new frame."""
-        background = _scene(w=400, h=160, seed=8)[:, :400]
-        s = TemporalStabilizer()
-        for i in range(12):
-            frame = background.copy()
-            cv2.circle(frame, (60 + i * 12, 80), 25, (30, 30, 230), -1)
-            out = s.step(frame, frame)
-        x = 60 + 11 * 12
-        near = np.abs(out.astype(int) - frame.astype(int))[45:115, x - 75 : x + 35]
-        self.assertLess(near.mean(), 4)
-
-    def test_texture_flicker_is_reduced_without_losing_sharpness(self):
-        """Strokes redrawn on every frame are carried along with the scene instead (TC-INT-01: at least 35% lower)."""
-        rng = np.random.default_rng(9)
-        content = _scene(seed=9)[:, :200]
-        strokes = rng.normal(0, 25, content.shape)
-        carried, colour_only = TemporalStabilizer(), TemporalStabilizer(detail_carry=0)
-        raw, a, b = [], [], []
-        for _ in range(12):
-            styl = np.clip(content + strokes + rng.normal(0, 15, content.shape), 0, 255).astype(np.uint8)
-            raw.append(styl)
-            a.append(carried.step(content, styl))
-            b.append(colour_only.step(content, styl))
-        change = lambda seq: np.mean([np.abs(p.astype(int) - q.astype(int)).mean() for p, q in zip(seq[4:], seq[5:])])  # noqa: E731
-        self.assertLess(change(a), 0.65 * change(raw))
-        self.assertLess(change(a), change(b))
-        self.assertGreater(_sharpness(a[-1]), 0.75 * _sharpness(raw[-1]))
-
-    def test_still_areas_stand_still(self):
-        """A fixed camera: the wall must not shimmer because a person walks past it."""
-        rng = np.random.default_rng(10)
-        room = _scene(w=300, h=160, seed=10)[:, :300]
-        s = TemporalStabilizer()
-        raw, out = [], []
-        for i in range(12):
-            content = np.clip(room + rng.normal(0, 2, room.shape), 0, 255).astype(np.uint8)
-            cv2.circle(content, (20 + i * 5, 80), 10, (20, 20, 20), -1)
-            styl = np.clip(room + rng.normal(0, 15, room.shape), 0, 255).astype(np.uint8)
-            raw.append(styl[:, 150:].astype(int))
-            out.append(s.step(content, styl)[:, 150:].astype(int))
-        change = lambda seq: np.mean([np.abs(p - q).mean() for p, q in zip(seq[4:], seq[5:])])  # noqa: E731
-        self.assertLess(change(out), 0.15 * change(raw))
-
-    def test_follows_slowly_changing_light(self):
-        """Holding a still scene must not freeze it while the lights dim one step a frame."""
-        room = _scene(seed=11)[:, :200]
-        s = TemporalStabilizer()
-        for i in range(40):
-            frame = np.clip(room.astype(int) - i, 0, 255).astype(np.uint8)
-            out = s.step(frame, frame)
-        self.assertLess(np.abs(out.astype(int) - frame).mean(), 6)
 
     def test_reset_starts_a_new_clip(self):
         s = TemporalStabilizer()

@@ -22,15 +22,6 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/
 
-# Optional backend/.env for local overrides (see .env.example).
-try:
-    from dotenv import load_dotenv
-
-    load_dotenv(BASE_DIR / ".env")
-except ImportError:  # the small hosted install doesn't include it; hosts set real variables
-    pass
-
-
 def _flag(name, default):
     return os.environ.get(name, default).strip().lower() in ("1", "true", "yes", "on")
 
@@ -68,19 +59,12 @@ _google_id_file = BASE_DIR / "google_client_id.txt"
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip() or (
     _google_id_file.read_text(encoding="utf-8-sig").strip() if _google_id_file.exists() else ""
 )
-# Shared boards: the Supabase project that holds them. The service role key bypasses every database rule,
-# so it lives here and on the sync server only, never in the web app. Empty = boards have no accounts.
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
-SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
-BOARD_ACCOUNT_DOMAIN = os.environ.get("BOARD_ACCOUNT_DOMAIN", "boards.neurals-mauve.vercel.app")
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"] + [h for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h]
 if os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
     ALLOWED_HOSTS.append(os.environ["RENDER_EXTERNAL_HOSTNAME"])
 if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
-    SECURE_HSTS_SECONDS = 60 * 60 * 24 * 30
-    SECURE_CONTENT_TYPE_NOSNIFF = True
 
 CORS_ORIGIN_WHITELIST = (
     "http://localhost:3000",
@@ -125,16 +109,8 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ],
-    "DEFAULT_THROTTLE_RATES": {
-        "auth": os.environ.get("AUTH_RATE_LIMIT", "30/min"),
-        "account": os.environ.get("ACCOUNT_RATE_LIMIT", "10/min"),
-        "board_session": "20/min",
-    },
+    "DEFAULT_THROTTLE_RATES": {"auth": os.environ.get("AUTH_RATE_LIMIT", "30/min")},
 }
-if not DEBUG:  # JSON only on a public host: no clickable API pages
-    REST_FRAMEWORK["DEFAULT_RENDERER_CLASSES"] = ["rest_framework.renderers.JSONRenderer"]
-# Django's admin has its own login form without a guessing limit, so a public host leaves it off.
-ENABLE_ADMIN = _flag("ENABLE_ADMIN", "true" if DEBUG else "false")
 
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',

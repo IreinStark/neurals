@@ -2,17 +2,14 @@
 
 import type Konva from "konva";
 import { memo } from "react";
-import { Arrow, Ellipse, Group, Image as KonvaImage, Line, Rect, Text } from "react-konva";
-import type { BoardNode, ImageNode } from "@/contracts/board";
+import { Arrow, Ellipse, Group, Line, Rect, Text } from "react-konva";
+import type { BoardNode } from "@/contracts/board";
 import type { LockInfo } from "@/collab/presence";
-import type { AssetStore } from "./assets";
-import { useAssetImage } from "./useAssetImage";
 
 export interface NodeViewProps {
   node: BoardNode;
   draggable: boolean;
   lock: LockInfo | undefined;
-  assets: AssetStore;
   /** Hide the text while it is being edited in the HTML overlay. */
   hideText: boolean;
   onPointerDown: (e: Konva.KonvaEventObject<PointerEvent>, id: string) => void;
@@ -21,32 +18,11 @@ export interface NodeViewProps {
   onDblClick: (id: string) => void;
 }
 
-function Picture({ node, assets, lock }: { node: ImageNode; assets: AssetStore; lock: LockInfo | undefined }) {
-  const { state, image } = useAssetImage(node.src, assets);
-  const glow = lock ? { shadowColor: lock.user.color, shadowBlur: 10, shadowOpacity: 0.9 } : {};
-  if (image) return <KonvaImage image={image} width={node.width} height={node.height} perfectDrawEnabled={false} {...glow} />;
-  return (
-    <>
-      <Rect width={node.width} height={node.height} fill="#ececf1" stroke="#a3a3ad" dash={[6, 4]} {...glow} />
-      <Text
-        text={state === "failed" ? "Picture unavailable" : "Loading picture…"}
-        width={node.width}
-        height={node.height}
-        align="center"
-        verticalAlign="middle"
-        fill="#5c5c66"
-        listening={false}
-      />
-    </>
-  );
-}
-
 /** Renders one board node. Memoised: remote edits re-render only the nodes they touch. */
 export const NodeView = memo(function NodeView({
   node,
   draggable,
   lock,
-  assets,
   hideText,
   onPointerDown,
   onDragMove,
@@ -157,9 +133,11 @@ export const NodeView = memo(function NodeView({
         </Group>
       );
     case "image":
+      // Image upload arrives with Supabase Storage (T3.2 remainder); show a placeholder.
       return (
         <Group {...common}>
-          <Picture node={node} assets={assets} lock={lock} />
+          <Rect width={node.width} height={node.height} fill="#ececf1" stroke="#a3a3ad" dash={[6, 4]} />
+          <Text text="image" width={node.width} height={node.height} align="center" verticalAlign="middle" fill="#5c5c66" />
         </Group>
       );
   }

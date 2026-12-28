@@ -10,7 +10,7 @@ export interface Identity {
   color: string;
 }
 
-const COLORS = ["#e5484d", "#c2410c", "#946200", "#2f7d3f", "#0d7d70", "#0072cc", "#6e56cf", "#d6409f"];
+const COLORS = ["#e5484d", "#f76b15", "#ffc53d", "#46a758", "#12a594", "#0090ff", "#6e56cf", "#d6409f"];
 const ADJECTIVES = ["Swift", "Bold", "Quiet", "Bright", "Calm", "Lucky", "Clever", "Gentle"];
 const ANIMALS = ["Otter", "Falcon", "Lynx", "Panda", "Heron", "Fox", "Koala", "Orca"];
 
