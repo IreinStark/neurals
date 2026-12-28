@@ -20,11 +20,28 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = "django-insecure-o+p)_g!fyx!5a@&i-#@&@x(urrex&nh!61kehyg)gi+-38x3ci"
+# Optional backend/.env for local overrides (python-dotenv is already a dependency).
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(BASE_DIR / ".env")
+except ImportError:  # pragma: no cover
+    pass
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Defaults to on for local development; set DJANGO_DEBUG=false anywhere real.
+DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() in ("1", "true", "yes")
+
+# SECURITY WARNING: keep the secret key used in production secret!
+# It signs every JWT, so it must never live in the (public) repo. Outside DEBUG a real key is required:
+#   python -c "from django.core.management.utils import get_random_secret_key as k; print(k())"
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+if not SECRET_KEY:
+    if not DEBUG:
+        from django.core.exceptions import ImproperlyConfigured
+
+        raise ImproperlyConfigured("DJANGO_SECRET_KEY must be set when DJANGO_DEBUG is false.")
+    SECRET_KEY = "django-insecure-local-dev-only-not-for-deployment"
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"] + [h for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h]
 
 CORS_ORIGIN_WHITELIST = (

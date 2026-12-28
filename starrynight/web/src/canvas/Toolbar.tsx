@@ -3,7 +3,6 @@
 /**
  * Functional toolbar (plain styling on purpose — the visual redesign comes later).
  */
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { BoardConnection } from "@/collab/useBoard";
 import type { Peer } from "@/collab/presence";
@@ -100,9 +99,11 @@ export function Toolbar({ board, editable, peers, nodeCount, roomId, debug, onZo
       {/* Top bar: room, status, people, share */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap items-center justify-between gap-2 p-3">
         <div className="pointer-events-auto flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm">
-          <Link href="/" className="font-semibold">
-            StarryNight Board
-          </Link>
+          {/* "/" is a rewrite to the static studio page, so use a full navigation rather than next/link */}
+          <a href="/" className="text-muted hover:text-foreground" title="Back to the Neural Style Studio">
+            ← Studio
+          </a>
+          <span className="font-semibold">StarryNight Board</span>
           <span className="text-muted" title={roomId}>
             · {roomId.slice(0, 8)}
           </span>
