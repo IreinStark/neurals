@@ -27,7 +27,7 @@ export default function PrivacyPage() {
         <h2 className={h2}>Videos and webcam</h2>
         <p>
           Webcam effects run in your browser. Uploaded videos, and the Live Stream option when you turn it on, are sent to our server, because
-          a browser is too slow for them.
+          a browser is too slow for them. The last few videos you styled are also kept in this browser, so you can continue them.
         </p>
       </section>
       <section className="flex flex-col gap-2">
