@@ -33,15 +33,13 @@ export function StickyEditor({
 
   // Keep remote edits visible without moving the caret when the text is unchanged.
   useEffect(() => {
-    // `node.text` is drawn a frame late, so while typing fast it is already old. The document itself is current.
     const el = ref.current;
-    const text = String(doc.getMap<Y.Map<unknown>>("nodes").get(node.id)?.get("text") ?? "");
-    if (el && el.value !== text) {
+    if (el && el.value !== node.text) {
       const { selectionStart, selectionEnd } = el;
-      el.value = text;
+      el.value = node.text;
       el.setSelectionRange(selectionStart, selectionEnd);
     }
-  }, [doc, node.id, node.text]);
+  }, [node.text]);
 
   const topLeft = worldToScreen(viewport, { x: node.x, y: node.y });
   const scale = viewport.scale * (node.scaleX ?? 1);
