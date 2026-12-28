@@ -119,7 +119,7 @@ test.describe("Neural Style Studio", () => {
     await expect(page.locator("#latency")).toHaveText(/^\d+ms$/, { timeout: 10_000 });
   });
 
-  test("video upload submits a backend job, tracks progress and plays the result", async ({ page }) => {
+  test("video upload submits a backend job, tracks progress, plays the result and downloads it", async ({ page }) => {
     await page.goto("/#/video-upload");
     await page.setInputFiles("#vuFile", join(FIX, "clip.mp4"));
     await page.locator("#scards .sc[data-k=cyber]").click();
@@ -128,6 +128,11 @@ test.describe("Neural Style Studio", () => {
     await expect
       .poll(() => page.evaluate(() => document.querySelector<HTMLVideoElement>("#vuResultArea video")?.readyState ?? 0))
       .toBeGreaterThanOrEqual(2);
+
+    // the file that gets saved is the styled video itself, not a page or an empty file
+    const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#vuDl").click()]);
+    expect(download.suggestedFilename()).toBe("stylized-cyber.webm");
+    expect(readFileSync(await download.path())).toEqual(readFileSync(join(FIX, "styled.webm")));
   });
 
   test("custom style (AdaIN) applies any uploaded painting in the browser", async ({ page }) => {

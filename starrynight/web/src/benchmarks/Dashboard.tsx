@@ -75,7 +75,7 @@ export function Dashboard({ data }: { data: Benchmarks }) {
         {bestLive && (
           <>
             <Stat value={fmt(bestLive.fps, 1, " fps")} label="Live camera, fastest setting" note={bestLive.size} />
-            <Stat value={fmt(bestLive.latencyMs, 0, " ms")} label="Live camera delay" note="Median, camera to screen" />
+            <Stat value={fmt(bestLive.latencyMs, 0, " ms")} label="Live camera delay" note="Median, at that setting" />
           </>
         )}
       </dl>
