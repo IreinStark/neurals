@@ -347,7 +347,11 @@ function refreshAccess(): Promise<boolean> {
   })
     .then(async (r) => {
       if (!r.ok) {
-        if (r.status === 401) writeSession(null); // refresh token expired: signed out
+        if (r.status === 401) {
+          // refresh token expired or no longer accepted: signed out, and the page says so
+          writeSession(null);
+          if (typeof window !== "undefined") window.dispatchEvent(new Event("ns:signedout"));
+        }
         return false;
       }
       const t = (await r.json()) as { access: string; refresh?: string };
@@ -406,11 +410,14 @@ export interface VideoOptions {
   start?: number;
   end?: number;
   intensity?: number;
+  /** clip length as the browser read it: lets the server show progress for recordings without a frame count */
+  duration?: number;
 }
 function appendVideoOptions(form: FormData, o: VideoOptions) {
   if (o.start && o.start > 0) form.append("start", o.start.toFixed(2));
   if (o.end && o.end > 0) form.append("end", o.end.toFixed(2));
   if (o.intensity !== undefined) form.append("intensity", String(Math.max(0, Math.min(1, o.intensity))));
+  if (o.duration && isFinite(o.duration)) form.append("duration", o.duration.toFixed(2));
 }
 
 const api = {
@@ -494,7 +501,7 @@ const api = {
     form.append("style", style, "style.jpg");
     form.append("alpha", String(Math.max(0, Math.min(1, alpha))));
     form.append("source", source);
-    appendVideoOptions(form, { start: opts.start, end: opts.end });
+    appendVideoOptions(form, { start: opts.start, end: opts.end, duration: opts.duration });
     return call<{ job_id: string; status: string; execution_mode: string }>("/api/v2/adain/video/", {
       method: "POST",
       body: form,

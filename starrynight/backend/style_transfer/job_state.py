@@ -95,6 +95,15 @@ def is_cancelled(job_id: str) -> bool:
     return (_job_dir() / f"{job_id}.cancel").exists()
 
 
+def parse_duration(data):
+    """The page's reading of the clip length: only a progress hint, so bad values are ignored."""
+    try:
+        value = float(data.get("duration") or 0)
+    except (TypeError, ValueError):
+        return None
+    return value if 0 < value < 6 * 3600 else None
+
+
 def parse_trim(data):
     """`start`/`end` in seconds from a form. Returns (start, end, error message or None)."""
     try:

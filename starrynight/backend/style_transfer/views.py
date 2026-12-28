@@ -17,7 +17,7 @@ from rest_framework.response import Response
 
 from .apps import StyleTransferConfig
 from .fast_style.api import stlye_transfer
-from .job_state import get_job_state, parse_trim, request_cancel, set_job_state, video_extension
+from .job_state import get_job_state, parse_duration, parse_trim, request_cancel, set_job_state, video_extension
 from .reco.model_utils import preferred_reconet_model_path, resolve_existing_reconet_model
 from .reco.style_catalog import available_styles, resolve_style_model
 from .reco.reco_infer import stylize_video
@@ -192,7 +192,7 @@ def webcam_video_view(request):
     )
 
     kwargs = {"user_id": user_id, "source": source, "temporal": _flag(request.data.get("temporal")),
-              "start": start, "end": end, "intensity": intensity}
+              "start": start, "end": end, "intensity": intensity, "duration": parse_duration(request.data)}
     try:
         execution_mode = _dispatch_webcam_job(job_id, temp_path, selected_style, **kwargs)
     except Exception:
