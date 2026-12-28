@@ -1,10 +1,9 @@
-import json
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import urlopen
+import logging
 
 from django.conf import settings
-from django.db.models import Q
+from django.core.mail import send_mail
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 
 from .serializers import (
     RegisterSerializer,
@@ -13,7 +12,7 @@ from .serializers import (
     CustomJWTSerializer
 )
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework import generics
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
@@ -28,73 +27,25 @@ from rest_framework_simplejwt.token_blacklist.models import (
     OutstandingToken,
 )
 from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.exceptions import TokenError
+
+from .throttles import AuthThrottle
+
+logger = logging.getLogger(__name__)
 
 
 class LoginView(TokenObtainPairView):
     queryset = User.objects.all()
     permission_classes = (AllowAny,)
     serializer_class = CustomJWTSerializer
-
-
-def verify_google_credential(credential):
-    """Claims of a Google ID token, checked by Google itself. None if Google rejects it."""
-    url = "https://oauth2.googleapis.com/tokeninfo?" + urlencode({"id_token": credential})
-    try:
-        with urlopen(url, timeout=10) as res:
-            return json.load(res)
-    except HTTPError:
-        return None
-
-
-@api_view(["GET", "POST"])
-@authentication_classes([])
-@permission_classes([AllowAny])
-def google_login_view(request):
-    client_id = settings.GOOGLE_CLIENT_ID
-    if request.method == "GET":
-        return Response({"client_id": client_id})
-    if not client_id:
-        return Response({"error": "Google sign-in isn't configured on this server."}, status=503)
-
-    credential = request.data.get("credential")
-    if not credential:
-        return Response({"error": "Missing Google credential."}, status=400)
-    try:
-        claims = verify_google_credential(str(credential))
-    except (URLError, OSError, ValueError):
-        return Response({"error": "Couldn't reach Google. Try again."}, status=502)
-
-    if (
-        not claims
-        or claims.get("aud") != client_id
-        or claims.get("iss") not in ("accounts.google.com", "https://accounts.google.com")
-        or str(claims.get("email_verified")).lower() != "true"
-        or not claims.get("email")
-    ):
-        return Response({"error": "Google sign-in was rejected."}, status=401)
-
-    email = claims["email"].strip().lower()
-    user = User.objects.filter(Q(email__iexact=email) | Q(username__iexact=email)).order_by("id").first()
-    if user is None:
-        user = User(
-            username=email[:150],
-            email=email,
-            first_name=claims.get("given_name", "")[:150],
-            last_name=claims.get("family_name", "")[:150],
-        )
-        user.set_unusable_password()
-        user.save()
-    if not user.is_active:
-        return Response({"error": "This account is disabled."}, status=403)
-
-    refresh = RefreshToken.for_user(user)
-    return Response({"access": str(refresh.access_token), "refresh": str(refresh), "email": email})
+    throttle_classes = (AuthThrottle,)
 
 
 class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
     permission_classes = (AllowAny,)
     serializer_class = RegisterSerializer
+    throttle_classes = (AuthThrottle,)
 
 
 class ChangePasswordView(generics.UpdateAPIView):
@@ -110,17 +61,17 @@ class UpdateProfileView(generics.UpdateAPIView):
 
 
 class LogoutView(APIView):
-    permission_classes = (IsAuthenticated,)
+    """Revokes a refresh token. Holding the token is the proof, so an expired access token is fine."""
+
+    authentication_classes = ()
+    permission_classes = (AllowAny,)
 
     def post(self, request):
         try:
-            refresh_token = request.data["refresh_token"]
-            token = RefreshToken(refresh_token)
-            token.blacklist()
-
-            return Response(status=status.HTTP_205_RESET_CONTENT)
-        except Exception:
+            RefreshToken(request.data["refresh_token"]).blacklist()
+        except (KeyError, TypeError, TokenError):
             return Response(status=status.HTTP_400_BAD_REQUEST)
+        return Response(status=status.HTTP_205_RESET_CONTENT)
 
 
 class LogoutAllView(APIView):
@@ -137,30 +88,29 @@ class LogoutAllView(APIView):
 @api_view(["POST"])
 @authentication_classes([])
 @permission_classes([AllowAny])
+@throttle_classes([AuthThrottle])
 def forgot_password_view(request):
-    email = request.data.get("email", "").strip().lower()
+    email = str(request.data.get("email", "")).strip().lower()
     if not email:
         return Response({"error": "Email is required."}, status=400)
 
-    try:
-        user = User.objects.get(email__iexact=email)
-    except User.DoesNotExist:
-        # Don't reveal whether the email exists
-        return Response({"message": "If that email is registered you will receive a reset link."})
-
-    token = default_token_generator.make_token(user)
-    uid = urlsafe_base64_encode(force_bytes(user.pk))
-
-    return Response({
-        "message": "Reset link generated.",
-        "uid": uid,
-        "token": token,
-    })
+    # The reset link goes to the mailbox only, and the reply never says whether the account exists.
+    for user in User.objects.filter(email__iexact=email, is_active=True):
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        link = f"{settings.FRONTEND_URL}/#/reset?uid={uid}&token={default_token_generator.make_token(user)}"
+        try:
+            send_mail("Reset your Neural Style password",
+                      f"Open this link to choose a new password:\n\n{link}\n\nIgnore this if you didn't ask for it.",
+                      None, [user.email])
+        except Exception:
+            logger.exception("Could not send the password reset email")
+    return Response({"message": "If that email is registered you will receive a reset link."})
 
 
 @api_view(["POST"])
 @authentication_classes([])
 @permission_classes([AllowAny])
+@throttle_classes([AuthThrottle])
 def reset_password_view(request):
     uid = request.data.get("uid", "")
     token = request.data.get("token", "")
@@ -168,9 +118,6 @@ def reset_password_view(request):
 
     if not uid or not token or not new_password:
         return Response({"error": "Missing required fields."}, status=400)
-
-    if len(new_password) < 6:
-        return Response({"error": "Password must be at least 6 characters."}, status=400)
 
     try:
         user_pk = force_str(urlsafe_base64_decode(uid))
@@ -180,7 +127,14 @@ def reset_password_view(request):
 
     if not default_token_generator.check_token(user, token):
         return Response({"error": "This reset link has expired or already been used."}, status=400)
+    try:
+        validate_password(new_password, user)
+    except ValidationError as exc:
+        return Response({"error": " ".join(exc.messages)}, status=400)
 
     user.set_password(new_password)
     user.save()
+    # sign out every existing session of this account
+    for outstanding in OutstandingToken.objects.filter(user=user):
+        BlacklistedToken.objects.get_or_create(token=outstanding)
     return Response({"message": "Password updated. You can now log in."})

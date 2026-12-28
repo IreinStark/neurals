@@ -93,8 +93,16 @@ def _stats(user):
     }
 
 
+EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+              "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov"}
+
+
+def _content_type(upload):
+    return (getattr(upload, "content_type", "") or "").split(";")[0].strip().lower()
+
+
 def _validate_upload(upload, kind):
-    ctype = (getattr(upload, "content_type", "") or "").split(";")[0].strip().lower()
+    ctype = _content_type(upload)
     if kind == Artwork.KIND_IMAGE:
         if ctype not in IMAGE_TYPES:
             return error_response(400, "invalid_media", "Images must be JPEG, PNG or WebP.")
@@ -152,7 +160,8 @@ def gallery(request):
 
     art = Artwork(owner=user, kind=kind, title=title, style=(request.data.get("style") or "")[:64],
                   duration=(request.data.get("duration") or "")[:8], size_bytes=size, client_id=client_id)
-    art.media.save(media.name or "work", media, save=False)
+    # never trust the client's filename: "x.html" or "x.pth" must not end up on disk
+    art.media.save("work" + EXTENSIONS[_content_type(media)], media, save=False)
     if poster is not None:
         art.poster.save("poster.jpg", poster, save=False)
     art.save()
