@@ -45,7 +45,10 @@ async function createSession(styleId: StyleId, modelUrl: string): Promise<Loaded
 
   const model = new Uint8Array(await (await fetch(modelUrl)).arrayBuffer());
   const errors: string[] = [];
-  for (const ep of preferred) {
+  // AdaIN's VGG encoder uses ceil-mode max pooling, which the GPU backends can fail on at
+  // inference time (after loading fine), so arbitrary-style transfer always runs on WASM.
+  const order: readonly ExecutionProvider[] = styleId === "adain" ? ["wasm"] : preferred;
+  for (const ep of order) {
     if (!available(ep)) continue;
     try {
       const session = await ort.InferenceSession.create(model, {
@@ -62,6 +65,8 @@ async function createSession(styleId: StyleId, modelUrl: string): Promise<Loaded
   });
 }
 
+let loading: Promise<unknown> = Promise.resolve();
+
 function getSession(styleId: StyleId, modelUrl?: string): Promise<Loaded> {
   let p = sessions.get(styleId);
   if (p) {
@@ -70,7 +75,10 @@ function getSession(styleId: StyleId, modelUrl?: string): Promise<Loaded> {
     sessions.set(styleId, p);
     return p;
   }
-  p = createSession(styleId, modelUrl ?? ONNX_MODELS[styleId].url);
+  // One load at a time: ONNX Runtime throws "multiple calls to 'initWasm()'" if a second
+  // model starts loading while the first is still initialising the runtime.
+  p = loading.then(() => createSession(styleId, modelUrl ?? ONNX_MODELS[styleId].url));
+  loading = p.catch(() => undefined);
   p.catch(() => sessions.delete(styleId));
   sessions.set(styleId, p);
   while (sessions.size > MAX_SESSIONS) {

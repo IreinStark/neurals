@@ -38,7 +38,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
     const img = new Image();
     img.decoding = "async";
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("Could not load image"));
+    img.onerror = () => reject(new Error("This browser can't read that image. Use a JPG, PNG or WebP file."));
     img.src = src;
   });
 }
@@ -123,7 +123,8 @@ function stylizeCustom(contentSrc: string, styleSrc: string, alpha = 1, maxSide 
       try {
         const [img, styleImg] = await Promise.all([loadImage(contentSrc), loadImage(styleSrc)]);
         const c = getClient();
-        if (!c.hasStyle(styleKey)) await c.setStyleImage(styleKey, styleImg, styleImg.naturalWidth, styleImg.naturalHeight);
+        // Always re-send: the worker only keeps the last few style images, so "sent once" isn't enough.
+        await c.setStyleImage(styleKey, styleImg, styleImg.naturalWidth, styleImg.naturalHeight);
         const res = await c.stylizeSource("adain", img, img.naturalWidth, img.naturalHeight, maxSide, undefined, {
           styleKey,
           alpha: a,
@@ -138,6 +139,7 @@ function stylizeCustom(contentSrc: string, styleSrc: string, alpha = 1, maxSide 
           where: "browser",
         };
       } catch (browserErr) {
+        console.warn("In-browser AdaIN failed, trying the server:", browserErr);
         try {
           const r = await api.adainImage(await dataUrlToBlob(contentSrc), await dataUrlToBlob(styleSrc), a, maxSide);
           return { dataUrl: r.image, ms: Math.round(r.ms), ep: "wasm", width: r.width, height: r.height, where: "server" };
@@ -287,7 +289,11 @@ const auth = {
       .map((p) => p[0]!.toUpperCase() + p.slice(1))
       .join(" ");
   },
-  logout: () => writeSession(null),
+  logout: () => {
+    writeSession(null);
+    known.clear();
+    gallery.stats = null;
+  },
 };
 
 // ------------------------------------------------------------------- api ---
@@ -391,6 +397,19 @@ const api = {
     writeSession({ email: email.trim().toLowerCase(), ...tokens });
     return memorySession!;
   },
+  /** Google sign-in: the server says which OAuth client to use ("" = not configured). */
+  googleConfig() {
+    return call<{ client_id: string }>("/accounts/google/");
+  },
+  /** Exchange a Google ID token for this app's tokens. */
+  async google(credential: string) {
+    const r = await call<{ access: string; refresh: string; email: string }>("/accounts/google/", {
+      method: "POST",
+      body: JSON.stringify({ credential }),
+    });
+    writeSession({ email: r.email.toLowerCase(), access: r.access, refresh: r.refresh });
+    return memorySession!;
+  },
   async register(email: string, password: string) {
     const e = email.trim().toLowerCase();
     await call("/accounts/register/", {
@@ -492,6 +511,7 @@ export interface Work {
   sid?: number; // server id
   token?: string | null; // share token
   liked?: boolean; // like state the server last confirmed
+  owner?: string; // offline copies only: whose work this is
 }
 interface ServerWork {
   id: number;
@@ -549,6 +569,7 @@ const local = {
       delete rest.sid; // server fields don't belong in the offline copy
       delete rest.token;
       delete rest.liked;
+      rest.owner = rest.owner ?? memorySession?.email;
       await tx("readwrite", (s) => s.put(rest));
     } catch {
       // storage unavailable: work stays in memory for this session
@@ -599,6 +620,7 @@ async function toBlob(src: string): Promise<Blob> {
 /** id → server copy, so remove(id) / share() can find the server record the page doesn't know about. */
 const known = new Map<string, Work>();
 let owner: string | null = null;
+const saving = new Map<string, Promise<Work>>();
 
 async function upload(w: Work): Promise<Work> {
   const form = new FormData();
@@ -625,9 +647,12 @@ const gallery = {
   async load(): Promise<Work[]> {
     const email = memorySession?.email ?? "";
     owner = email;
-    const offline = (await local.all()).sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
+    // never show (or upload) a work that belongs to someone else who used this browser
+    const mine = (w: Work) => !w.owner || w.owner === email;
+    const offline = (await local.all()).filter(mine).sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
     if (!email) {
       gallery.stats = null;
+      known.clear();
       return offline;
     }
     // works saved while signed out (or when the server was unreachable) move to the account
@@ -645,14 +670,19 @@ const gallery = {
       known.clear();
       const works = res.works.map(fromServer);
       works.forEach((w) => known.set(w.id, w));
-      const pending = (await local.all()).filter((w) => !known.has(w.id));
+      const pending = (await local.all()).filter((w) => mine(w) && !known.has(w.id));
       return [...pending, ...works];
     } catch {
       return offline; // backend down: show what this browser has
     }
   },
   /** Called by the page after saving or liking a work. Mutates `w` with the server's answer. */
-  async save(w: Work): Promise<Work> {
+  save(w: Work): Promise<Work> {
+    const p = gallery.write(w).finally(() => saving.delete(w.id));
+    saving.set(w.id, p);
+    return p;
+  },
+  async write(w: Work): Promise<Work> {
     if (!memorySession) {
       await local.put(w);
       return w;
@@ -691,6 +721,7 @@ const gallery = {
   /** Public link for a work (uploads it first if needed). Needs an account. */
   async share(w: Work): Promise<string> {
     if (!memorySession) throw new ApiFailure("Sign in to share your work.", 401);
+    await saving.get(w.id);
     if (!w.sid) {
       const k = known.get(w.id);
       if (k?.sid) w.sid = k.sid;
@@ -723,6 +754,121 @@ async function refreshStats() {
     // keep the last numbers
   }
 }
+
+// -------------------------------------------------------------- sessions ---
+/**
+ * Automatic history of what was rendered in the image studio, so an unsaved result isn't lost.
+ * Entries are scoped to their owner: a signed-in user's email, or "this tab" for a guest, so the
+ * next person on a shared computer never sees them. Also keeps each saved work's ingredients
+ * (original photo + style) for "Edit (repaint)".
+ */
+export interface Recipe {
+  content: string;
+  style: string;
+  styleRef?: string;
+  intensity: number;
+}
+export interface SessionEntry extends Recipe {
+  id: string;
+  label: string;
+  thumb: string;
+  at: number;
+  owner?: string;
+}
+const SESSION_LIMIT = 20;
+
+function historyDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("neural-style-sessions", 1);
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore("items", { keyPath: "key" });
+      req.result.createObjectStore("recipes", { keyPath: "id" });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function htx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const d = await historyDb();
+  return new Promise((resolve, reject) => {
+    const r = fn(d.transaction(store, mode).objectStore(store));
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+function guestOwner(): string {
+  try {
+    let id = sessionStorage.getItem("ns.guest");
+    if (!id) sessionStorage.setItem("ns.guest", (id = `guest:${Math.random().toString(36).slice(2)}`));
+    return id;
+  } catch {
+    return "guest:memory";
+  }
+}
+const historyOwner = () => memorySession?.email ?? guestOwner();
+type Stored = SessionEntry & { key: string; owner: string };
+
+async function historyAll(): Promise<Stored[]> {
+  try {
+    const all = await htx<Stored[]>("items", "readonly", (s) => s.getAll() as IDBRequest<Stored[]>);
+    return all.sort((a, b) => b.at - a.at);
+  } catch {
+    return [];
+  }
+}
+
+const sessions = {
+  async list(): Promise<SessionEntry[]> {
+    const who = historyOwner();
+    return (await historyAll()).filter((e) => e.owner === who);
+  },
+  /** Add or update (same id = same photo + style). */
+  async add(entry: SessionEntry) {
+    const who = historyOwner();
+    try {
+      await htx("items", "readwrite", (s) => s.put({ ...entry, owner: who, key: `${who}|${entry.id}` }));
+      const all = await historyAll();
+      const stale = [
+        ...all.filter((e) => e.owner === who).slice(SESSION_LIMIT),
+        ...all.filter((e) => e.owner.startsWith("guest:") && Date.now() - e.at > 86_400_000),
+      ];
+      for (const e of stale) await htx("items", "readwrite", (s) => s.delete(e.key));
+    } catch {
+      // storage unavailable or full: history is best-effort
+    }
+  },
+  async remove(id: string) {
+    try {
+      await htx("items", "readwrite", (s) => s.delete(`${historyOwner()}|${id}`));
+    } catch {
+      // ignore
+    }
+  },
+  /** After sign-in, this tab's guest history becomes the user's. */
+  async claim() {
+    const guest = guestOwner();
+    if (!memorySession) return;
+    for (const e of (await historyAll()).filter((x) => x.owner === guest)) {
+      await sessions.add(e);
+      await htx("items", "readwrite", (s) => s.delete(e.key)).catch(() => undefined);
+    }
+  },
+  async keepRecipe(id: string, recipe: Recipe) {
+    try {
+      await htx("recipes", "readwrite", (s) => s.put({ ...recipe, id }));
+    } catch {
+      // Edit falls back to repainting the saved picture
+    }
+  },
+  async recipe(id: string): Promise<Recipe | null> {
+    try {
+      return (await htx<Recipe | undefined>("recipes", "readonly", (s) => s.get(id))) ?? null;
+    } catch {
+      return null;
+    }
+  },
+};
 
 // ------------------------------------------------------------- webrtc ---
 /**
@@ -927,7 +1073,8 @@ async function connectLive(source: MediaStream, opts: { key: string; alpha: numb
 export type LiveSession = Awaited<ReturnType<typeof connectLive>>;
 const rtc = { connect: connectLive };
 
-const NS = { styleFor, stylizeImage, stylizeCustom, preload, live, rtc, api, auth, gallery, ApiFailure, StyleError };
+const NS = { styleFor, stylizeImage, stylizeCustom, preload, live, rtc, api, auth, gallery,
+  sessions, ApiFailure, StyleError };
 declare global {
   interface Window {
     NS: typeof NS;

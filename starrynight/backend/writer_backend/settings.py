@@ -25,6 +25,13 @@ SECRET_KEY = "django-insecure-o+p)_g!fyx!5a@&i-#@&@x(urrex&nh!61kehyg)gi+-38x3ci
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
+
+# Google sign-in: OAuth "Web application" client ID, from the environment or a one-line
+# file backend/google_client_id.txt. Empty = the button explains it isn't set up.
+_google_id_file = BASE_DIR / "google_client_id.txt"
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip() or (
+    _google_id_file.read_text(encoding="utf-8-sig").strip() if _google_id_file.exists() else ""
+)
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"] + [h for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h]
 
 CORS_ORIGIN_WHITELIST = (

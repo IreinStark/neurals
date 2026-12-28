@@ -10,11 +10,36 @@ import { expect, test, type Page } from "@playwright/test";
 
 const FIX = join(__dirname, "fixtures");
 
+/** The app ships no pictures, so tests draw their own. */
+async function picture(page: Page, colors: string[]) {
+  const url = await page.evaluate((cs) => {
+    const c = document.createElement("canvas");
+    c.width = 320;
+    c.height = 240;
+    const x = c.getContext("2d")!;
+    for (let i = 0; i < 60; i++) {
+      x.fillStyle = cs[i % cs.length]!;
+      x.fillRect((i * 47) % 300, (i * 31) % 220, 60, 40);
+    }
+    return c.toDataURL("image/png");
+  }, colors);
+  return { name: "picture.png", mimeType: "image/png", buffer: Buffer.from(url.split(",")[1]!, "base64") };
+}
+
+async function uploadPhoto(page: Page) {
+  await page.setInputFiles("#fi", await picture(page, ["#c0392b", "#2980b9", "#f1c40f"]));
+}
+
 async function mockDjango(page: Page) {
   let polls = 0;
   await page.route("**/accounts/login/", (r) =>
     r.fulfill({ json: { access: "a.b.c", refresh: "d.e.f" } }),
   );
+  // signing in loads the gallery; a test can override this with its own works
+  await page.route("**/api/v2/gallery/**", (r) =>
+    r.fulfill({ json: { works: [], stats: { works: 0, views: 0, favorites: 0, used_bytes: 0, quota_bytes: 1 } } }),
+  );
+  await page.route("**/accounts/google/", (r) => r.fulfill({ json: { client_id: "" } }));
   await page.route("**/accounts/register/", (r) => r.fulfill({ status: 201, json: { username: "x" } }));
   await page.route("**/accounts/forgot-password/", (r) =>
     r.fulfill({ json: { message: "Reset link generated.", uid: "MQ", token: "tok-123" } }),
@@ -65,6 +90,7 @@ test.describe("Neural Style Studio", () => {
 
   test("image transfer runs the real style model in the worker", async ({ page }) => {
     await page.goto("/#/image");
+    await uploadPhoto(page);
     await expect(page.locator("#tg")).toHaveText(/^Botanical · \d+ ms · (WASM|WEBGPU|WEBGL)$/, { timeout: 90_000 });
     expect(await page.getAttribute("#sImg", "src")).toMatch(/^data:image\/jpeg;base64,/);
 
@@ -107,7 +133,8 @@ test.describe("Neural Style Studio", () => {
   test("custom style (AdaIN) applies any uploaded painting in the browser", async ({ page }) => {
     await page.goto("/#/image");
     await page.locator("#tabAdaIN").click();
-    await page.locator(".qsp").nth(1).click(); // quick reference: Great Wave
+    await uploadPhoto(page); // while the preset model is still loading
+    await page.setInputFiles("#fiStyle", await picture(page, ["#1abc9c", "#8e44ad", "#ecf0f1"]));
     await expect(page.locator("#tg")).toHaveText(/^Custom style · \d+ ms · (WASM|WEBGPU|WEBGL)$/, { timeout: 120_000 });
     expect(await page.getAttribute("#sImg", "src")).toMatch(/^data:image\/jpeg;base64,/);
   });
@@ -116,7 +143,7 @@ test.describe("Neural Style Studio", () => {
     await page.goto("/#/video-upload");
     await page.setInputFiles("#vuFile", join(FIX, "clip.mp4"));
     await page.locator("#vuTabCustom").click();
-    await page.locator(".vqsp").first().click();
+    await page.setInputFiles("#vuStyleFile", await picture(page, ["#1abc9c", "#8e44ad"]));
     await page.locator("#vuGo").click();
     await expect(page.locator("#vuStatus")).toHaveText("Complete", { timeout: 30_000 });
     await expect(page.locator("#vuResultStyle")).toHaveText("Custom (AdaIN)");
@@ -163,7 +190,6 @@ test.describe("Neural Style Studio", () => {
     await page.locator("#gag .lk").click();
     await expect.poll(() => liked).toBe(true);
 
-    await page.locator("#gag article").hover();
     await page.locator("#gag .ga[data-c=share]").click();
     await expect(page.locator("#shareUrl")).toHaveValue(/\/s\/tok123\/$/);
 
@@ -182,14 +208,45 @@ test.describe("Neural Style Studio", () => {
     await expect(page.locator("main h1")).toHaveText("This link is no longer available", { timeout: 10_000 });
   });
 
-  test("saved works persist in the gallery across reloads", async ({ page }) => {
+  test("guests are asked to log in before saving, and have no profile", async ({ page }) => {
     await page.goto("/#/image");
-    await expect(page.locator("#tg")).toHaveText(/ms ·/, { timeout: 90_000 });
+    await uploadPhoto(page);
     await page.locator("#svBtn").click();
-    // Saving renders the full-resolution result first, then confirms with a toast.
-    await expect(page.locator("#tm")).toHaveText("Saved to your gallery", { timeout: 90_000 });
+    await expect(page.locator("#af")).toBeVisible();
+    await page.locator("#x").click();
+    await page.locator("#sgBtn").click();
+    await expect(page.locator("#af")).toBeVisible();
     await page.goto("/#/gallery");
+    await expect(page.locator("main h1")).toHaveText("Guest");
+    await expect(page.locator("#loginBtn")).toBeVisible();
+  });
+
+  test("an unsaved result can be got back from Sessions", async ({ page }) => {
+    await page.goto("/#/image");
+    await uploadPhoto(page);
+    await expect(page.locator("#tg")).toHaveText(/ms ·/, { timeout: 90_000 });
     await page.reload();
-    await expect(page.locator("#gag h3", { hasText: "Styled Photo — Botanical" })).toBeVisible({ timeout: 10_000 });
+    await page.locator("#sessBtn").click();
+    await page.locator(".sess .sa[data-c=open]").first().click();
+    await expect(page.locator("#tg")).toHaveText(/ms ·/, { timeout: 90_000 });
+    await expect(page.locator("#srcImg")).toBeVisible();
+  });
+
+  test("signed-in users stay in the studio until they log out", async ({ page }) => {
+    await page.route("**/api/v2/gallery/**", (r) =>
+      r.fulfill({ json: { works: [], stats: { works: 0, views: 0, favorites: 0, used_bytes: 0, quota_bytes: 1 } } }),
+    );
+    await page.goto("/");
+    await page.evaluate(() =>
+      localStorage.setItem("ns.session", JSON.stringify({ email: "irein@neu.edu.tr", access: "a.b.c", refresh: "d.e.f" })),
+    );
+    await page.reload();
+    await expect(page).toHaveURL(/#\/image/);
+    await page.locator("header a[aria-label='Neural Style studio']").click();
+    await expect(page).toHaveURL(/#\/image/);
+    page.on("dialog", (d) => d.accept());
+    await page.goto("/#/gallery");
+    await page.locator("#logoutBtn").click();
+    await expect(page.locator("#cta")).toBeVisible();
   });
 });
