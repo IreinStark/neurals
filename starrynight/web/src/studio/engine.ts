@@ -12,6 +12,8 @@ import type { StyleId } from "@/contracts/styles";
 import type { ExecutionProvider } from "@/contracts/worker";
 import { StyleClient, StyleError, type StyleResult } from "@/ml/styleClient";
 
+declare const __GOOGLE_CLIENT_ID__: string | undefined; // set by scripts/build-studio.mjs
+
 /** Design style keys → trained model ids. */
 export const DESIGN_STYLES: Record<string, StyleId> = {
   starry: "starry-night",
@@ -290,6 +292,15 @@ const auth = {
       .join(" ");
   },
   logout: () => {
+    // revoke the refresh token on the server too, so a copied token stops working
+    const refresh = memorySession?.refresh;
+    if (refresh)
+      void fetch("/accounts/logout/", {
+        method: "POST",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refresh }),
+      }).catch(() => undefined);
     writeSession(null);
     known.clear();
     gallery.stats = null;
@@ -375,6 +386,8 @@ async function call<T>(path: string, init: RequestInit = {}, retried = false): P
     // Next's proxy answers 500 with an HTML/empty body when Django is down.
     if (body === null && res.status >= 500) throw new ApiFailure(OFFLINE, res.status);
     if (res.status === 401 && path.includes("/accounts/login/")) throw new ApiFailure("Wrong email or password.", 401);
+    if (body === null && res.status === 404 && path.startsWith("/accounts/"))
+      throw new ApiFailure("The sign-in server isn't available right now.", res.status);
     throw new ApiFailure(flattenErrors(body) ?? `Request failed (${res.status})`, res.status);
   }
   return body as T;
@@ -399,7 +412,13 @@ const api = {
   },
   /** Google sign-in: the server says which OAuth client to use ("" = not configured). */
   googleConfig() {
-    return call<{ client_id: string }>("/accounts/google/");
+    // The client ID is public, and baked in at build time so the button works without a round trip.
+    const built = typeof __GOOGLE_CLIENT_ID__ === "string" ? __GOOGLE_CLIENT_ID__ : "";
+    return built ? Promise.resolve({ client_id: built }) : call<{ client_id: string }>("/accounts/google/");
+  },
+  /** Connect Google to the signed-in password account (proves ownership of both). */
+  linkGoogle(credential: string) {
+    return call("/accounts/google/link/", { method: "POST", body: JSON.stringify({ credential }) });
   },
   /** Exchange a Google ID token for this app's tokens. */
   async google(credential: string) {

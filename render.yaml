@@ -1,0 +1,21 @@
+# Render "Blueprint": New → Blueprint → pick this repo.
+services:
+  - type: web
+    name: starrynight-api
+    runtime: docker
+    plan: free
+    rootDir: starrynight
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v2/health/
+    envVars:
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false # Postgres connection string (e.g. Supabase → Connect → Session pooler)
+      - key: ALLOWED_HOSTS
+        value: neurals-mauve.vercel.app
+      - key: FRONTEND_URL
+        value: https://neurals-mauve.vercel.app
+      - key: PUBLIC_BASE_URL
+        value: https://neurals-mauve.vercel.app

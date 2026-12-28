@@ -42,7 +42,7 @@ async function mockDjango(page: Page) {
   await page.route("**/accounts/google/", (r) => r.fulfill({ json: { client_id: "" } }));
   await page.route("**/accounts/register/", (r) => r.fulfill({ status: 201, json: { username: "x" } }));
   await page.route("**/accounts/forgot-password/", (r) =>
-    r.fulfill({ json: { message: "Reset link generated.", uid: "MQ", token: "tok-123" } }),
+    r.fulfill({ json: { message: "If that email is registered you will receive a reset link." } }),
   );
   await page.route("**/accounts/reset-password/", async (r) => {
     const body = r.request().postDataJSON() as { uid: string; token: string; password: string };
@@ -153,7 +153,8 @@ test.describe("Neural Style Studio", () => {
     await page.goto("/#/forgot");
     await page.fill("#fgEmail", "irein@neu.edu.tr");
     await page.locator("#fgForm button[type=submit]").click();
-    await expect(page).toHaveURL(/#\/reset/, { timeout: 10_000 });
+    await expect(page.locator("#fgMsg")).toContainText("reset link is on its way");
+    await page.goto("/#/reset?uid=MQ&token=tok-123"); // the link from the email
     await page.fill("#rp1", "Brand-New-Pass-1");
     await page.fill("#rp2", "Brand-New-Pass-1");
     await page.locator("#rsForm button[type=submit]").click();
