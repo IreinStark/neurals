@@ -18,8 +18,8 @@ export default async function BoardPage({
   const query = await searchParams;
   if (!ROOM_RE.test(roomId)) notFound();
 
-  // Dev mode: the role comes from the link (?role=viewer). The sync server enforces it.
-  // Once Supabase auth (T2.2) is on, the role comes from room_members instead.
+  // Open mode (no Supabase): the role comes from the link (?role=viewer) and the sync server enforces it.
+  // With accounts on, BoardClient ignores this and takes the role from room_members.
   const role: Role = query.role === "viewer" ? "viewer" : query.role === "owner" ? "owner" : "editor";
   const debug = query.debug === "1";
 

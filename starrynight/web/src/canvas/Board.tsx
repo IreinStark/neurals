@@ -6,15 +6,21 @@
  * Coordinate spaces: pointer events arrive in screen space and are converted to world
  * space with the viewport transform; everything stored in Yjs is world space.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type Konva from "konva";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Arrow, Ellipse, Group, Layer, Line, Rect, Shape, Stage, Text, Transformer } from "react-konva";
 import type { BoardNode, Role } from "@/contracts/board";
 import { canEdit, computeLocks, lockedForMe, remotePeers } from "@/collab/presence";
 import { addNode, deleteNodes, getNodes, listNodes, updateNode } from "@/collab/schema";
-import { useBoard } from "@/collab/useBoard";
+import { useBoard, type BoardUser } from "@/collab/useBoard";
+import { embeddedStore, importImage, supabaseStore, type AssetStore } from "./assets";
 import { DragTracker } from "./dragTracker";
+import { downloadFile, exportBoard, type ExportFormat } from "./exporting";
 import { NodeView } from "./NodeView";
+import { boundsOfNodes, canvasToBlob } from "./raster";
+import { MIN_REGION, type StyleTelemetry } from "./regionStyle";
+import { StylePanel } from "./StylePanel";
 import { simplifyFlatPoints } from "./simplify";
 import { SpatialGrid } from "./spatial";
 import { StickyEditor } from "./StickyEditor";
@@ -39,6 +45,7 @@ type Draft =
   | { kind: "pen"; points: number[] }
   | { kind: "rect" | "ellipse" | "arrow"; start: Point; end: Point }
   | { kind: "marquee"; start: Point; end: Point; additive: boolean }
+  | { kind: "region"; start: Point; end: Point }
   | { kind: "pan"; last: Point }
   | null;
 
@@ -75,10 +82,21 @@ export interface BoardProps {
   roomId: string;
   role: Role;
   debug?: boolean;
+  /** Signed-in rooms (T2.2). Without it the board runs in open mode. */
+  session?: { supabase: SupabaseClient; token: string; user: BoardUser; roomName?: string };
 }
 
-export default function Board({ roomId, role, debug = false }: BoardProps) {
-  const board = useBoard(roomId, role);
+export default function Board({ roomId, role, debug = false, session }: BoardProps) {
+  const board = useBoard(roomId, role, session?.token, session?.user);
+  const supabase = session?.supabase;
+  const userId = session?.user.id;
+  const assets = useMemo<AssetStore>(
+    () => (supabase && userId ? supabaseStore(supabase, roomId, userId) : embeddedStore()),
+    [supabase, roomId, userId],
+  );
+  const [region, setRegion] = useState<WorldRect | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const editable = canEdit(role);
 
   const tool = useCanvasStore((s) => s.tool);
@@ -215,6 +233,107 @@ export default function Board({ roomId, role, debug = false }: BoardProps) {
     setSelection([]);
   }, [board.doc, editable, locks, setSelection]);
 
+  // ------------------------------------------------- pictures, styling, export ---
+  const showError = useCallback((err: unknown) => {
+    const message = err instanceof Error ? err.message : "Something went wrong. Try again.";
+    setNotice(message);
+    setTimeout(() => setNotice((current) => (current === message ? null : current)), 6000);
+  }, []);
+
+  /** Add a picture, centred on `at` (screen position; default: middle of the screen). */
+  const addImage = useCallback(
+    async (file: File, at?: Point) => {
+      if (!editable) return;
+      setNotice("Adding the picture…");
+      try {
+        const { src, assetId, width, height } = await importImage(file, assets, canvasToBlob);
+        const vp = useCanvasStore.getState().viewport;
+        const centre = screenToWorld(vp, at ?? { x: size.width / 2, y: size.height / 2 });
+        // at most 60% of the visible area, so it can be grabbed and moved
+        const fit = Math.min(1, (size.width * 0.6) / vp.scale / width, (size.height * 0.6) / vp.scale / height);
+        const w = width * fit;
+        const h = height * fit;
+        const id = addNode(board.doc, {
+          type: "image",
+          x: centre.x - w / 2,
+          y: centre.y - h / 2,
+          width: w,
+          height: h,
+          rotation: 0,
+          scaleX: 1,
+          scaleY: 1,
+          src,
+          assetId,
+          createdBy: board.identity.id,
+        });
+        setTool("select");
+        setSelection([id]);
+        setNotice(null);
+      } catch (err) {
+        showError(err);
+      }
+    },
+    [assets, board.doc, board.identity.id, editable, setSelection, setTool, showError, size],
+  );
+
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+      const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
+      if (!file) return;
+      e.preventDefault();
+      void addImage(file);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [addImage]);
+
+  const styleSelection = useCallback(() => {
+    const ids = new Set(useCanvasStore.getState().selection);
+    const bounds = boundsOfNodes(listNodes(board.doc).filter((node) => ids.has(node.id)), 12);
+    if (bounds) setRegion(bounds);
+  }, [board.doc]);
+
+  const recordTelemetry = useCallback(
+    (t: StyleTelemetry) => {
+      if (!supabase || !userId) return;
+      // best effort: styling must keep working when this fails
+      void supabase
+        .from("style_telemetry")
+        .insert({
+          room_id: roomId,
+          user_id: userId,
+          style_id: t.styleId,
+          backend: t.backend,
+          input_w: t.width,
+          input_h: t.height,
+          latency_ms: t.latencyMs,
+        })
+        .then(({ error }) => error && console.warn("Style timing was not recorded:", error.message));
+    },
+    [supabase, userId, roomId],
+  );
+
+  const runExport = useCallback(
+    async (format: ExportFormat) => {
+      setExporting(true);
+      setNotice(format === "mp4" ? "Recording the video… 0%" : "Saving…");
+      try {
+        const file = await exportBoard(format, listNodes(board.doc), roomId, assets, (f) =>
+          setNotice(`Recording the video… ${Math.round(f * 100)}%`),
+        );
+        downloadFile(file);
+        setNotice(null);
+        if (format === "mp4" && file.name.endsWith(".webm")) showError(new Error("Saved as WebM: this browser can't record MP4. Chrome and Safari can."));
+      } catch (err) {
+        showError(err);
+      } finally {
+        setExporting(false);
+      }
+    },
+    [assets, board.doc, roomId, showError],
+  );
+
   // ----------------------------------------------------------------- keyboard ---
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -263,6 +382,7 @@ export default function Board({ roomId, role, debug = false }: BoardProps) {
         return;
       }
       if (e.key === "Escape") {
+        setRegion(null);
         setSelection([]);
         setTool("select");
         return;
@@ -314,6 +434,10 @@ export default function Board({ roomId, role, debug = false }: BoardProps) {
       case "ellipse":
       case "arrow":
         setDraft({ kind: tool, start: world, end: world });
+        return;
+      case "region":
+        setRegion(null);
+        setDraft({ kind: "region", start: world, end: world });
         return;
       case "sticky": {
         const id = addNode(board.doc, {
@@ -399,6 +523,15 @@ export default function Board({ roomId, role, debug = false }: BoardProps) {
       const hits = [...grid.queryContained(r)].filter((id) => !locks.has(id));
       const current = useCanvasStore.getState().selection;
       setSelection(d.additive ? [...new Set([...current, ...hits])] : hits);
+      return;
+    }
+
+    if (d.kind === "region") {
+      const r = normalizeRect({ x: d.start.x, y: d.start.y, width: d.end.x - d.start.x, height: d.end.y - d.start.y });
+      if (r.width < MIN_REGION || r.height < MIN_REGION) return;
+      setTool("select");
+      setSelection([]);
+      setRegion(r);
       return;
     }
 
@@ -554,8 +687,26 @@ export default function Board({ roomId, role, debug = false }: BoardProps) {
         onDelete={deleteSelection}
         roomId={roomId}
         debug={debug}
+        onAddImage={(file) => void addImage(file)}
+        onStyleSelection={styleSelection}
+        onExport={(format) => void runExport(format)}
+        notice={notice}
+        exporting={exporting}
+        roomName={session?.roomName}
       />
-      <div ref={containerRef} className="absolute inset-0" style={{ cursor }} data-testid="board-canvas">
+      <div
+        ref={containerRef}
+        className="absolute inset-0"
+        style={{ cursor }}
+        data-testid="board-canvas"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          const file = e.dataTransfer.files[0];
+          const box = e.currentTarget.getBoundingClientRect();
+          if (file) void addImage(file, { x: e.clientX - box.left, y: e.clientY - box.top });
+        }}
+      >
         {size.width > 0 && (
           <Stage
             ref={stageRef}
@@ -596,6 +747,7 @@ export default function Board({ roomId, role, debug = false }: BoardProps) {
                   node={drags.apply(n)}
                   draggable={editable && tool === "select" && !spaceDown && !locks.has(n.id)}
                   lock={locks.get(n.id)}
+                  assets={assets}
                   hideText={editingStickyId === n.id}
                   onPointerDown={onNodePointerDown}
                   onDragMove={onNodeDragMove}
@@ -652,7 +804,7 @@ export default function Board({ roomId, role, debug = false }: BoardProps) {
                   pointerWidth={strokeWidth * 3 + 6}
                 />
               )}
-              {draft?.kind === "marquee" && (
+              {(draft?.kind === "marquee" || draft?.kind === "region") && (
                 <Rect
                   {...normalizeRect({
                     x: draft.start.x,
@@ -706,6 +858,22 @@ export default function Board({ roomId, role, debug = false }: BoardProps) {
           </Stage>
         )}
       </div>
+
+      {region && editable && (
+        <StylePanel
+          key={`${region.x},${region.y},${region.width},${region.height}`}
+          board={board}
+          region={region}
+          viewport={viewport}
+          assets={assets}
+          onClose={() => setRegion(null)}
+          onCommitted={(id) => {
+            setRegion(null);
+            setSelection([id]);
+          }}
+          onTelemetry={recordTelemetry}
+        />
+      )}
 
       {editingStickyId && nodesById.get(editingStickyId)?.type === "sticky" && (
         <StickyEditor

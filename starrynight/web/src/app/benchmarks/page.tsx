@@ -1,0 +1,26 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Dashboard } from "@/benchmarks/Dashboard";
+import { loadBenchmarks } from "@/benchmarks/results";
+
+export const metadata: Metadata = { title: "Benchmarks · StarryNight" };
+export const dynamic = "force-static"; // results are read once, when the site is built
+
+export default function BenchmarksPage() {
+  return (
+    <main className="mx-auto flex min-h-screen max-w-4xl flex-col gap-8 px-4 py-12">
+      <header className="flex flex-wrap items-baseline justify-between gap-3">
+        <h1 className="text-3xl font-semibold tracking-tight">Benchmarks</h1>
+        <nav aria-label="StarryNight" className="flex gap-4 text-sm">
+          <Link href="/" className="underline">
+            Studio
+          </Link>
+          <Link href="/boards" className="underline">
+            Boards
+          </Link>
+        </nav>
+      </header>
+      <Dashboard data={loadBenchmarks()} />
+    </main>
+  );
+}

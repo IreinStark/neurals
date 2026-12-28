@@ -4,9 +4,10 @@
  * Functional toolbar (plain styling on purpose — the visual redesign comes later).
  */
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BoardConnection } from "@/collab/useBoard";
 import type { Peer } from "@/collab/presence";
+import type { ExportFormat } from "./exporting";
 import { PALETTE, STICKY_COLORS, STROKE_WIDTHS, useCanvasStore, type Tool } from "./store";
 
 const TOOL_BUTTONS: { tool: Tool; label: string; key: string; editOnly: boolean }[] = [
@@ -17,6 +18,7 @@ const TOOL_BUTTONS: { tool: Tool; label: string; key: string; editOnly: boolean 
   { tool: "ellipse", label: "Ellipse", key: "O", editOnly: true },
   { tool: "arrow", label: "Arrow", key: "A", editOnly: true },
   { tool: "sticky", label: "Sticky note", key: "N", editOnly: true },
+  { tool: "region", label: "Style area", key: "S", editOnly: true },
 ];
 
 const btnBase =
@@ -61,9 +63,34 @@ export interface ToolbarProps {
   onZoomOut: () => void;
   onZoomFit: () => void;
   onDelete: () => void;
+  onAddImage: (file: File) => void;
+  onStyleSelection: () => void;
+  onExport: (format: ExportFormat) => void;
+  /** Shown while an export or upload runs, or when it failed. */
+  notice: string | null;
+  exporting: boolean;
+  roomName?: string;
 }
 
-export function Toolbar({ board, editable, peers, nodeCount, roomId, debug, onZoomIn, onZoomOut, onZoomFit, onDelete }: ToolbarProps) {
+export function Toolbar({
+  board,
+  editable,
+  peers,
+  nodeCount,
+  roomId,
+  debug,
+  onZoomIn,
+  onZoomOut,
+  onZoomFit,
+  onDelete,
+  onAddImage,
+  onStyleSelection,
+  onExport,
+  notice,
+  exporting,
+  roomName,
+}: ToolbarProps) {
+  const fileRef = useRef<HTMLInputElement>(null);
   const tool = useCanvasStore((s) => s.tool);
   const color = useCanvasStore((s) => s.color);
   const strokeWidth = useCanvasStore((s) => s.strokeWidth);
@@ -104,7 +131,7 @@ export function Toolbar({ board, editable, peers, nodeCount, roomId, debug, onZo
             StarryNight Board
           </Link>
           <span className="text-muted" title={roomId}>
-            · {roomId.slice(0, 8)}
+            · {roomName ?? roomId.slice(0, 8)}
           </span>
           <span
             role="status"
@@ -145,14 +172,30 @@ export function Toolbar({ board, editable, peers, nodeCount, roomId, debug, onZo
           <button type="button" className={btn} onClick={() => copyLink("viewer")}>
             {copied === "viewer" ? "Copied!" : "Copy view link"}
           </button>
+          <span className="flex items-center gap-1 border-l border-border pl-2" role="group" aria-label="Save the board">
+            <span className="text-muted">Save</span>
+            {(["png", "svg", "mp4"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                className={btn}
+                disabled={exporting || nodeCount === 0}
+                title={f === "mp4" ? "A short video that replays the drawing" : `Save the whole board as ${f.toUpperCase()}`}
+                onClick={() => onExport(f)}
+              >
+                {f.toUpperCase()}
+              </button>
+            ))}
+          </span>
         </div>
       </header>
 
       {/* Left: tools + style */}
       <nav
         aria-label="Tools"
-        className="absolute left-3 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-1 rounded-lg border border-border bg-surface p-2 shadow-sm"
+        className="absolute left-3 top-20 z-10 flex max-h-[calc(100dvh-9rem)] w-56 flex-col gap-1 overflow-y-auto rounded-lg border border-border bg-surface p-2 shadow-sm"
       >
+        <div className="grid grid-cols-2 gap-1">
         {TOOL_BUTTONS.map((t) => (
           <button
             key={t.tool}
@@ -167,6 +210,26 @@ export function Toolbar({ board, editable, peers, nodeCount, roomId, debug, onZo
             {t.label}
           </button>
         ))}
+          {editable && (
+            <>
+            <button type="button" className={`${btn} text-left`} onClick={() => fileRef.current?.click()} title="Add a picture (or drop / paste one)">
+              Picture
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              aria-label="Picture file"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = ""; // so the same file can be picked again
+                if (file) onAddImage(file);
+              }}
+            />
+            </>
+          )}
+        </div>
 
         {editable && (
           <>
@@ -215,18 +278,33 @@ export function Toolbar({ board, editable, peers, nodeCount, roomId, debug, onZo
               ))}
             </fieldset>
             <hr className="my-1 border-border" />
+            <div className="grid grid-cols-2 gap-1">
             <button type="button" className={btn} onClick={board.undo} title="Undo (⌘Z)">
               Undo
             </button>
             <button type="button" className={btn} onClick={board.redo} title="Redo (⇧⌘Z)">
               Redo
             </button>
+            <button type="button" className={btn} onClick={onStyleSelection} disabled={selectionCount === 0} title="Apply an AI style to the selected objects">
+              Style
+            </button>
             <button type="button" className={btn} onClick={onDelete} disabled={selectionCount === 0} title="Delete (⌫)">
               Delete
             </button>
+            </div>
           </>
         )}
       </nav>
+
+      {notice && (
+        <p
+          role="status"
+          data-testid="board-notice"
+          className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-lg border border-border bg-surface px-3 py-2 text-sm shadow-sm"
+        >
+          {notice}
+        </p>
+      )}
 
       {/* Bottom-right: zoom */}
       <div className="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-lg border border-border bg-surface p-2 text-sm shadow-sm">

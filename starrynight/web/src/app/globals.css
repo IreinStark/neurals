@@ -42,3 +42,13 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans);
 }
+
+/* Benchmark bars: one hue, stepped for each background. */
+.flicker-bar {
+  background: #257de0;
+}
+@media (prefers-color-scheme: dark) {
+  .flicker-bar {
+    background: #338ced;
+  }
+}

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { NewBoardButton } from "@/components/NewBoardButton";
 import { DjangoStatus } from "@/components/ServiceStatus";
 import { ONNX_MODELS } from "@/contracts/styles";
@@ -16,6 +17,14 @@ export default function Home() {
           video stylization.
         </p>
         <NewBoardButton />
+        <p className="flex gap-4 text-sm">
+          <Link href="/boards" className="underline">
+            Boards
+          </Link>
+          <Link href="/benchmarks" className="underline">
+            Benchmarks
+          </Link>
+        </p>
       </header>
 
       <section aria-labelledby="services" className="rounded-xl border border-border bg-surface p-6">
