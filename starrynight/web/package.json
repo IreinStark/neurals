@@ -21,6 +21,7 @@
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",
     "konva": "^10.9.0",
+    "mediabunny": "^1.66.8",
     "nanoid": "^6.0.2",
     "next": "15.5.31",
     "onnxruntime-web": "^1.30.0",
