@@ -1,0 +1,433 @@
+{
+  "summary": {
+    "clips": [
+      "pan",
+      "zoom"
+    ],
+    "methods": 4,
+    "blend": 0.8,
+    "device": "cpu",
+    "per-frame": {
+      "twe": 12.46,
+      "twe_reduction_pct": null,
+      "style_change_pct": null,
+      "sharpness_pct": null
+    },
+    "stabilized (texture carried, default)": {
+      "twe": 4.83,
+      "twe_reduction_pct": 59.84,
+      "style_change_pct": null,
+      "sharpness_pct": 89.05
+    },
+    "stabilized (colour only)": {
+      "twe": 10.28,
+      "twe_reduction_pct": 20.71,
+      "style_change_pct": null,
+      "sharpness_pct": 92.9
+    },
+    "stabilized (full-frame blend)": {
+      "twe": 4.14,
+      "twe_reduction_pct": 64.55,
+      "style_change_pct": null,
+      "sharpness_pct": 41.12
+    }
+  },
+  "rows": [
+    {
+      "clip": "pan",
+      "method": "Source clip (reference floor)",
+      "mode": "-",
+      "twe": 2.53,
+      "twe_reduction_pct": null,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": null,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 starry-night",
+      "mode": "per-frame",
+      "twe": 25.989,
+      "twe_reduction_pct": null,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": null,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 starry-night",
+      "mode": "stabilized (texture carried, default)",
+      "twe": 8.173,
+      "twe_reduction_pct": 68.6,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 89.9,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 starry-night",
+      "mode": "stabilized (colour only)",
+      "twe": 21.865,
+      "twe_reduction_pct": 15.9,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 92.1,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 starry-night",
+      "mode": "stabilized (full-frame blend)",
+      "twe": 8.035,
+      "twe_reduction_pct": 69.1,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 34.5,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 mosaic",
+      "mode": "per-frame",
+      "twe": 9.467,
+      "twe_reduction_pct": null,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": null,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 mosaic",
+      "mode": "stabilized (texture carried, default)",
+      "twe": 3.91,
+      "twe_reduction_pct": 58.7,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 93.5,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 mosaic",
+      "mode": "stabilized (colour only)",
+      "twe": 8.0,
+      "twe_reduction_pct": 15.5,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 95.8,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 mosaic",
+      "mode": "stabilized (full-frame blend)",
+      "twe": 3.308,
+      "twe_reduction_pct": 65.1,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 48.5,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 wave",
+      "mode": "per-frame",
+      "twe": 9.027,
+      "twe_reduction_pct": null,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": null,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 wave",
+      "mode": "stabilized (texture carried, default)",
+      "twe": 3.077,
+      "twe_reduction_pct": 65.9,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 91.1,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 wave",
+      "mode": "stabilized (colour only)",
+      "twe": 7.505,
+      "twe_reduction_pct": 16.9,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 94.5,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 wave",
+      "mode": "stabilized (full-frame blend)",
+      "twe": 2.885,
+      "twe_reduction_pct": 68.0,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 51.2,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 udnie",
+      "mode": "per-frame",
+      "twe": 3.961,
+      "twe_reduction_pct": null,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": null,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 udnie",
+      "mode": "stabilized (texture carried, default)",
+      "twe": 1.502,
+      "twe_reduction_pct": 62.1,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 97.2,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 udnie",
+      "mode": "stabilized (colour only)",
+      "twe": 2.666,
+      "twe_reduction_pct": 32.7,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 94.3,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "TransformerNet \u00b7 udnie",
+      "mode": "stabilized (full-frame blend)",
+      "twe": 1.653,
+      "twe_reduction_pct": 58.3,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 59.5,
+      "note": ""
+    },
+    {
+      "clip": "pan",
+      "method": "ReCoNet (repo checkpoint)",
+      "mode": "-",
+      "twe": 0.135,
+      "twe_reduction_pct": null,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": null,
+      "note": "DEGENERATE checkpoint: near-constant output (pixel std 1.23); TWE not meaningful"
+    },
+    {
+      "clip": "zoom",
+      "method": "Source clip (reference floor)",
+      "mode": "-",
+      "twe": 4.032,
+      "twe_reduction_pct": null,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": null,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 starry-night",
+      "mode": "per-frame",
+      "twe": 26.693,
+      "twe_reduction_pct": null,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": null,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 starry-night",
+      "mode": "stabilized (texture carried, default)",
+      "twe": 10.485,
+      "twe_reduction_pct": 60.7,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 72.9,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 starry-night",
+      "mode": "stabilized (colour only)",
+      "twe": 22.565,
+      "twe_reduction_pct": 15.5,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 90.3,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 starry-night",
+      "mode": "stabilized (full-frame blend)",
+      "twe": 8.168,
+      "twe_reduction_pct": 69.4,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 18.0,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 mosaic",
+      "mode": "per-frame",
+      "twe": 10.423,
+      "twe_reduction_pct": null,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": null,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 mosaic",
+      "mode": "stabilized (texture carried, default)",
+      "twe": 5.458,
+      "twe_reduction_pct": 47.6,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 90.9,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 mosaic",
+      "mode": "stabilized (colour only)",
+      "twe": 8.7,
+      "twe_reduction_pct": 16.5,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 93.7,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 mosaic",
+      "mode": "stabilized (full-frame blend)",
+      "twe": 4.001,
+      "twe_reduction_pct": 61.6,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 36.2,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 wave",
+      "mode": "per-frame",
+      "twe": 10.098,
+      "twe_reduction_pct": null,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": null,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 wave",
+      "mode": "stabilized (texture carried, default)",
+      "twe": 4.361,
+      "twe_reduction_pct": 56.8,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 82.2,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 wave",
+      "mode": "stabilized (colour only)",
+      "twe": 8.306,
+      "twe_reduction_pct": 17.7,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 90.9,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 wave",
+      "mode": "stabilized (full-frame blend)",
+      "twe": 3.461,
+      "twe_reduction_pct": 65.7,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 33.1,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 udnie",
+      "mode": "per-frame",
+      "twe": 4.022,
+      "twe_reduction_pct": null,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": null,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 udnie",
+      "mode": "stabilized (texture carried, default)",
+      "twe": 1.678,
+      "twe_reduction_pct": 58.3,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 94.7,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 udnie",
+      "mode": "stabilized (colour only)",
+      "twe": 2.613,
+      "twe_reduction_pct": 35.0,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 91.6,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "TransformerNet \u00b7 udnie",
+      "mode": "stabilized (full-frame blend)",
+      "twe": 1.641,
+      "twe_reduction_pct": 59.2,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": 48.0,
+      "note": ""
+    },
+    {
+      "clip": "zoom",
+      "method": "ReCoNet (repo checkpoint)",
+      "mode": "-",
+      "twe": 0.073,
+      "twe_reduction_pct": null,
+      "style_distance": null,
+      "style_change_pct": null,
+      "sharpness_pct": null,
+      "note": "DEGENERATE checkpoint: near-constant output (pixel std 1.24); TWE not meaningful"
+    }
+  ]
+}

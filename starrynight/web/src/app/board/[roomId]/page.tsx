@@ -3,7 +3,10 @@ import { notFound } from "next/navigation";
 import type { Role } from "@/contracts/board";
 import { BoardClient } from "./BoardClient";
 
-export const metadata: Metadata = { title: "Board · StarryNight" };
+export const metadata: Metadata = {
+  title: "Board",
+  robots: { index: false }, // a board link is an invitation, not a public page
+};
 
 const ROOM_RE = /^[a-z0-9][a-z0-9-]{0,63}$/i;
 
@@ -18,8 +21,8 @@ export default async function BoardPage({
   const query = await searchParams;
   if (!ROOM_RE.test(roomId)) notFound();
 
-  // Dev mode: the role comes from the link (?role=viewer). The sync server enforces it.
-  // Once Supabase auth (T2.2) is on, the role comes from room_members instead.
+  // Open mode (no Supabase): the role comes from the link (?role=viewer) and the sync server enforces it.
+  // With accounts on, BoardClient ignores this and takes the role from room_members.
   const role: Role = query.role === "viewer" ? "viewer" : query.role === "owner" ? "owner" : "editor";
   const debug = query.debug === "1";
 

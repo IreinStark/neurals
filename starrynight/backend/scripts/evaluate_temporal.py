@@ -54,7 +54,7 @@ def parse_args():
                    help="label=checkpoint.pth (TransformerNet weights, e.g. a temporally fine-tuned model)")
     p.add_argument("--size", type=int, default=384)
     p.add_argument("--frames", type=int, default=40)
-    p.add_argument("--blend", type=float, default=0.7)
+    p.add_argument("--blend", type=float, default=0.8)
     p.add_argument("--out", default=str(BACKEND / "evaluation" / "results"))
     return p.parse_args()
 
@@ -74,7 +74,7 @@ def read_frames(path: str, size: int, limit: int) -> List[np.ndarray]:
 
 def write_clip(frames: List[np.ndarray], path: Path, fps: float = 20.0) -> Path:
     h, w = frames[0].shape[:2]
-    wr = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), fps, (w, h))  # near-lossless for metrics
+    wr = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"FFV1"), fps, (w, h))  # lossless: JPEG frames add flicker of their own
     for f in frames:
         wr.write(f)
     wr.release()
@@ -87,8 +87,9 @@ def sharpness(img: np.ndarray) -> float:
 
 MODES = {
     "per-frame": None,
-    "stabilized (detail-preserving, default)": {"detail_sigma": 1.0},
-    "stabilized (full-frame blend)": {"detail_sigma": 0.0},
+    "stabilized (texture carried, default)": {},
+    "stabilized (colour only)": {"blend": 0.7, "detail_carry": 0.0, "still_hold": 0.0, "flow_scale": 0.5},
+    "stabilized (full-frame blend)": {"blend": 0.7, "detail_sigma": 0.0, "still_hold": 0.0, "flow_scale": 0.5},
 }
 
 
@@ -142,7 +143,7 @@ def main():
                 if cfg is None:
                     outs = per
                 else:
-                    stab = TemporalStabilizer(blend=args.blend, **cfg)
+                    stab = TemporalStabilizer(**{"blend": args.blend, **cfg})
                     outs = [stab.step(c, x) for c, x in zip(frames, per)]
                 twe = temporal_metrics(src, write_clip(outs, tmp / "o.avi"), args.frames)["temporal_warping_error_mae"]
                 sd = None
@@ -203,7 +204,7 @@ def main():
 
         clips = summary["clips"]
         names = list(methods)
-        colors = {"per-frame": "#f87171", "stabilized (detail-preserving, default)": "#34d399", "stabilized (full-frame blend)": "#93c5fd"}
+        colors = {"per-frame": "#f87171", "stabilized (texture carried, default)": "#34d399", "stabilized (colour only)": "#fbbf24", "stabilized (full-frame blend)": "#93c5fd"}
         fig, axes = plt.subplots(1, len(clips), figsize=(7.5 * len(clips), 0.55 * len(names) + 2), squeeze=False)
         for ax, clip in zip(axes[0], clips):
             y = np.arange(len(names))
@@ -231,7 +232,7 @@ def main():
 TWE = optical-flow-aligned warping error (lower = less flicker). Sharpness % and style change % are relative to per-frame
 (full-frame blending lowers TWE partly by blurring the texture — compare its sharpness and style change).</p>
 <table><tr><th>mode</th><th>mean TWE</th><th>TWE reduction %</th><th>style distance change %</th><th>sharpness kept %</th></tr>{srows}</table>
-<img src="charts.png"><h2>Middle frame: content · per-frame · detail-preserving · full-frame blend</h2><img src="frames.jpg"><h2>All results</h2>{table}""")
+<img src="charts.png"><h2>Middle frame: content · per-frame · texture carried (default) · colour only · full-frame blend</h2><img src="frames.jpg"><h2>All results</h2>{table}""")
     print("report:", out_dir / "report.html")
 
 
