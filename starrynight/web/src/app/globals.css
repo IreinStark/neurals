@@ -1,24 +1,31 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f7f7f5;
+  --background: #f6f7fb;
   --surface: #ffffff;
-  --foreground: #16161a;
-  --muted: #5c5c66;
-  --border: #e2e2e6;
-  --accent: #2f4cdd;
+  --foreground: #141826;
+  --muted: #4b5268;
+  --border: #dfe2ec;
+  --accent: #5b4bdb;
   --ok: #157f3b;
   --warn: #9a5b00;
+  /* the whiteboard: the same in light and dark */
+  --paper: #f6f7fb;
+  --chrome: #141826;
+  --chrome-2: #20263a;
+  --chrome-text: #eef1fb;
+  --chrome-muted: #b3bad0;
+  --chrome-accent: #6554dc;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0e0e12;
-    --surface: #17171d;
-    --foreground: #ececf1;
-    --muted: #a3a3ad;
-    --border: #2a2a33;
-    --accent: #8ea2ff;
+    --background: #0a0c12;
+    --surface: #141826;
+    --foreground: #eef1fb;
+    --muted: #b3bad0;
+    --border: #2a3147;
+    --accent: #a78bfa;
     --ok: #5fd38a;
     --warn: #f0b55a;
   }
@@ -33,7 +40,13 @@
   --color-accent: var(--accent);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-paper: var(--paper);
+  --color-chrome: var(--chrome);
+  --color-chrome-2: var(--chrome-2);
+  --color-chrome-text: var(--chrome-text);
+  --color-chrome-muted: var(--chrome-muted);
+  --color-chrome-accent: var(--chrome-accent);
+  --font-sans: var(--font-outfit), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
@@ -41,4 +54,14 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+}
+
+/* Benchmark bars: one hue, stepped for each background. */
+.flicker-bar {
+  background: #257de0;
+}
+@media (prefers-color-scheme: dark) {
+  .flicker-bar {
+    background: #338ced;
+  }
 }

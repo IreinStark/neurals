@@ -7,12 +7,13 @@ from django.views.static import serve
 from api_v2.gallery_views import share_page
 
 urlpatterns = [
-    # path("", admin.site.urls),
-    path("admin/", admin.site.urls),
     path("accounts/", include("accounts.urls")),
     path("api/v2/", include("api_v2.urls")),
     path("s/<str:token>/", share_page, name="share-page"),
 ]
+
+if settings.ENABLE_ADMIN:
+    urlpatterns.append(path("admin/", admin.site.urls))
 
 if settings.ENABLE_ML:
     urlpatterns.append(path("style_transfer/", include("style_transfer.urls")))
